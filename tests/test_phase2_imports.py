@@ -28,6 +28,7 @@ SUPPLIER_MAPPING = [
     {"target": "weight", "sources": ["Weight (lb)"], "transforms": []},
     {"target": "ecomm_launch_date", "sources": ["Launch Date"], "transforms": [{"op": "date_parse", "args": {}}]},
     {"target": "care_instructions", "sources": ["Care"], "transforms": []},
+    {"target": "coverage", "sources": ["Coverage"], "transforms": []},
 ]
 
 
@@ -107,18 +108,21 @@ def test_import_pipeline_end_to_end(session, meta, admin, ingested, tmp_path):
     assert batch.status == "uploaded" and len(batch.rows) == 4 and batch.files[0]["signature"]
     missing = set_mapping(session, meta, batch, SUPPLIER_MAPPING, ["upc", "style_color"], {"on_error": "skip_value"}, None, None)
     assert missing == []
-    # IMP-03: incoming care values need mappings; the report suggests one
+    # IMP-03: incoming select values need mappings; the report suggests one
     rep = value_mapping_report(session, meta, batch)
-    care = next(x for x in rep if x["attribute_code"] == "care_instructions")
-    raws = {v["raw"]: v for v in care["values"]}
-    assert raws["Hand Wash Cold Dry Flat"]["suggested"] == "hand_wash_cold_dry_flat"
-    save_value_mappings(session, "supplier", [{"list_code": "care_instructions", "raw": "Hand Wash Cold Dry Flat", "option_code": "hand_wash_cold_dry_flat"},
-                                              {"list_code": "care_instructions", "raw": "Hand wash cold. Line dry.", "option_code": "hand_wash_cold_line_dry"}], admin.email)
+    assert not any(x["attribute_code"] == "care_instructions" for x in rep)  # free text since 2026-12-10
+    cov = next(x for x in rep if x["attribute_code"] == "coverage")
+    raws = {v["raw"]: v for v in cov["values"]}
+    assert raws["Moderate Coverage"]["suggested"] == "moderate"
+    save_value_mappings(session, "supplier", [{"list_code": "coverage", "raw": "Moderate Coverage", "option_code": "moderate"},
+                                              {"list_code": "coverage", "raw": "full", "option_code": "full"}], admin.email)
     # IMP-04 validation: placeholders removed, dates parsed, unmapped select values become errors (skip_value keeps the row)
     validate_batch(session, meta, batch)
     assert batch.stats["placeholders_removed"].get("care_instructions") == 1
+    assert batch.stats["placeholders_removed"].get("coverage") == 1
     r1 = batch.rows[0]
-    assert r1.mapped["ecomm_launch_date"] == "2026-10-30" and r1.mapped["weight"] == "0.16" and r1.mapped["care_instructions"] == "hand_wash_cold_dry_flat"
+    assert r1.mapped["ecomm_launch_date"] == "2026-10-30" and r1.mapped["weight"] == "0.16" and r1.mapped["coverage"] == "moderate"
+    assert r1.mapped["care_instructions"] == "Hand Wash Cold Dry Flat"
     assert r1.mapped["product_name"] == "Skylar Top"
     name, data = error_file(batch)
     assert name.endswith(".csv") and b"Errors" in data

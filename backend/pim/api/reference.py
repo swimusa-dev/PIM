@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
 
@@ -46,11 +48,19 @@ def create_ref(type_code: str, body: ReferenceBody, session: Session = Depends(g
     rt = meta.reference_types.get(type_code)
     if rt is None:
         raise HTTPException(404, "Unknown reference type")
-    label = body.label or str(body.values.get(rt.label_attribute) or "")
+    groups = {a.group_code for a in meta.attributes_for_level(f"ref:{type_code}")}
+    if not any(user.can_edit_group(g) for g in groups):
+        raise HTTPException(403, f"You have no edit rights on {rt.label} records")
+    label = (body.label or str(body.values.get(rt.label_attribute) or "")).strip()
     if not label:
         raise HTTPException(400, f"{rt.label_attribute} is required")
-    r = ReferenceEntity(type_code=type_code, code=body.code or label.lower().replace(" ", "_"), label=label,
-                        certificate_refs=body.certificate_refs or [])
+    code = (body.code or "").strip() or re.sub(r"[^a-z0-9]+", "_", label.lower()).strip("_") or label.lower()
+    clash = session.execute(select(ReferenceEntity).where(
+        ReferenceEntity.type_code == type_code,
+        (func.lower(ReferenceEntity.label) == label.lower()) | (ReferenceEntity.code == code))).scalars().first()
+    if clash is not None:
+        raise HTTPException(409, f"A {rt.label} record named '{clash.label}' already exists")
+    r = ReferenceEntity(type_code=type_code, code=code, label=label, certificate_refs=body.certificate_refs or [])
     session.add(r)
     session.flush()
     _write_values(session, meta, user, r, body.values)

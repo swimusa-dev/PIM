@@ -125,6 +125,7 @@ import type {
   ExportTemplateSpec,
   ExportTemplateSuggestion,
   GapAnalysis,
+  UploadPreview,
   WorkList,
 } from "./types";
 import type {
@@ -271,6 +272,8 @@ export const api = {
       get<ReferenceEntityList>(`/api/reference-entities/${encodeURIComponent(type)}${qs(params)}`),
     detail: (type: string, id: string) =>
       get<ReferenceEntityRow>(`/api/reference-entities/${encodeURIComponent(type)}/${encodeURIComponent(id)}`),
+    create: (type: string, label: string) =>
+      post<ReferenceEntityRow>(`/api/reference-entities/${encodeURIComponent(type)}`, { label }),
     save: (type: string, id: string, values: Record<string, unknown>, confirm: boolean) =>
       put<ReferenceImpact>(
         `/api/reference-entities/${encodeURIComponent(type)}/${encodeURIComponent(id)}${confirm ? "?confirm=true" : ""}`,
@@ -475,12 +478,19 @@ export const api = {
   worklists: {
     list: (mine = false) => get<WorkList[]>(`/api/worklists${qs({ mine })}`),
     detail: (id: string) => get<WorkList>(`/api/worklists/${encodeURIComponent(id)}`),
-    create: (input: { file?: File | null; text?: string; name?: string; approveAll?: boolean }) => {
+    preview: (file: File, columnMap: Record<string, string>) => {
+      const fd = new FormData();
+      fd.append("file", file);
+      if (Object.keys(columnMap).length) fd.append("column_map", JSON.stringify(columnMap));
+      return request<UploadPreview>("/api/worklists/preview", { method: "POST", body: fd });
+    },
+    create: (input: { file?: File | null; text?: string; name?: string; approveAll?: boolean; columnMap?: Record<string, string> }) => {
       const fd = new FormData();
       if (input.file) fd.append("file", input.file);
       if (input.text) fd.append("text", input.text);
       if (input.name) fd.append("name", input.name);
       if (input.approveAll) fd.append("approve_all", "true");
+      if (input.file && input.columnMap && Object.keys(input.columnMap).length) fd.append("column_map", JSON.stringify(input.columnMap));
       return request<WorkList>("/api/worklists", { method: "POST", body: fd });
     },
     patch: (id: string, body: { name?: string; template_id?: string | null }) =>

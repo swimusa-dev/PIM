@@ -59,20 +59,48 @@ def _owner_or_admin(user: CurrentUser, wl: WorkList) -> None:
         raise HTTPException(403, "Only the person who made this list, or a PIM Admin, can change it")
 
 
+def _column_map(raw: str | None) -> dict[str, str] | None:
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+    except ValueError as exc:
+        raise HTTPException(400, "column_map must be a JSON object of file column -> PIM field") from exc
+    if not isinstance(data, dict) or not all(isinstance(k, str) and isinstance(v, (str, type(None))) for k, v in data.items()):
+        raise HTTPException(400, "column_map must be a JSON object of file column -> PIM field")
+    return {k: (v or "") for k, v in data.items()}
+
+
+async def _read_file(file: UploadFile) -> tuple[str, bytes]:
+    content = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(413, "The file is larger than 50 MB")
+    return safe_filename(file.filename, "list.xlsx"), content
+
+
+@router.post("/preview")
+async def preview(file: UploadFile = File(...), column_map: str | None = Form(None), session: Session = Depends(get_session),
+                  meta: Metadata = Depends(get_meta), user: CurrentUser = Depends(get_current_user)) -> dict:
+    """The mapping step: every column of the file with the PIM field it would load into, checked value by value.
+    Nothing is written."""
+    file_name, content = await _read_file(file)
+    try:
+        return svc.preview_upload(session, meta, user, file_name, content, _column_map(column_map))
+    except svc.WorkListError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
 @router.post("")
 async def create(file: UploadFile | None = File(None), text: str | None = Form(None), name: str | None = Form(None),
-                 approve_all: bool = Form(False), session: Session = Depends(get_session), meta: Metadata = Depends(get_meta),
-                 user: CurrentUser = Depends(get_current_user)) -> dict:
+                 approve_all: bool = Form(False), column_map: str | None = Form(None), session: Session = Depends(get_session),
+                 meta: Metadata = Depends(get_meta), user: CurrentUser = Depends(get_current_user)) -> dict:
     content = None
     file_name = None
     if file is not None and file.filename:
-        content = await file.read(MAX_UPLOAD_BYTES + 1)
-        if len(content) > MAX_UPLOAD_BYTES:
-            raise HTTPException(413, "The file is larger than 50 MB")
-        file_name = safe_filename(file.filename, "list.xlsx")
+        file_name, content = await _read_file(file)
     try:
         wl = svc.create_work_list(session, meta, user, name=name, file_name=file_name, content=content, text=text,
-                                  approve_all=approve_all)
+                                  approve_all=approve_all, column_map=_column_map(column_map))
     except svc.WorkListError as exc:
         raise HTTPException(400, str(exc)) from exc
     session.commit()

@@ -30,6 +30,7 @@ from pim.models import (
     IngestRun,
     PrepackComponent,
     ProductEntity,
+    ProductValue,
     SourceStyleHash,
     WorkflowDefinition,
     WorkflowItem,
@@ -211,10 +212,22 @@ def _write_erp_attributes(session: Session, meta: Metadata, ent: ProductEntity, 
             if reason and attr.option_list_code is None and "claim" in attr.code:
                 _record_defect(session, ent, attr.code, attr.erp_column, str(value), reason, now)
                 stats.defects += 1
+        if value is None and _filled_in_pim(session, ent, attr.code):
+            # Blue Cherry is blank here and someone filled the field in the PIM (an upload): the PIM is the source of
+            # truth, so a blank never wipes it. A value Blue Cherry sends later does replace it.
+            if erp_last is not None:
+                erp_last[key] = (raw, stats.defects - defects_before)
+            continue
         set_value(session, meta, None, ent, attr, value, source_type="erp", source_ref=attr.erp_column,
                   change_set=change_set, raw_value=raw_keep, force=True)
         if erp_last is not None:
             erp_last[key] = (raw, stats.defects - defects_before)
+
+
+def _filled_in_pim(session: Session, ent: ProductEntity, attr_code: str) -> bool:
+    src = session.execute(select(ProductValue.source_type).where(
+        ProductValue.entity_id == ent.id, ProductValue.attribute_code == attr_code, ProductValue.channel_code == "")).scalar_one_or_none()
+    return src is not None and src != "erp"
 
 
 def _record_defect(session: Session, ent: ProductEntity, attr_code: str, column: str | None, raw: str,

@@ -86,6 +86,14 @@ def test_views_dashboard_admin_reports(client):
 
 def test_reference_entity_impact_then_confirm(client, session):
     created = client.post("/api/reference-entities/fabric", json={"values": {"fabric_name": "EcoRib", "fabric_story": "Ribbed."}}, headers=ADMIN).json()
+    # the same name again is refused, whatever the case
+    dup = client.post("/api/reference-entities/fabric", json={"label": "ecorib"}, headers=ADMIN)
+    assert dup.status_code == 409 and "already exists" in dup.json()["detail"]
+    # a label alone is enough to start one, and the code is made from it
+    lux = client.post("/api/reference-entities/fabric", json={"label": "EcoLux™ BT"}, headers=ADMIN).json()
+    assert (lux["label"], lux["code"]) == ("EcoLux™ BT", "ecolux_bt")
+    # someone without edit rights on Fabric records cannot add one
+    assert client.post("/api/reference-entities/fabric", json={"label": "EcoLinen"}, headers=VIEWER).status_code == 403
     assert created["label"] == "EcoRib"
     sc = session.execute(select(ProductEntity).where(ProductEntity.level == "style_color")).scalars().first()
     client.put(f"/api/products/{sc.id}/values", json={"values": {"fabric": created["id"]}}, headers=ADMIN)

@@ -52,6 +52,21 @@ export function ReferenceListPage() {
   const attrs = useAttributes({ level: `ref:${type}` });
   const optionLists = useOptionLists();
   const listByCode = useMemo(() => indexLists(optionLists.data), [optionLists.data]);
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const me = useMe();
+  const [adding, setAdding] = useState(false);
+  const [newLabel, setNewLabel] = useState("");
+  const editable = (attrs.data ?? []).some((a) => canEdit(me.data, a));
+  const create = useMutation({
+    mutationFn: () => api.reference.create(type, newLabel.trim()),
+    onSuccess: (r) => {
+      void qc.invalidateQueries({ queryKey: ["reference", type] });
+      setAdding(false);
+      setNewLabel("");
+      navigate(`/reference/${encodeURIComponent(type)}/${encodeURIComponent(r.id)}`);
+    },
+  });
 
   const list = useQuery({
     queryKey: ["reference", type, search, page],
@@ -77,13 +92,45 @@ export function ReferenceListPage() {
         >
           <input placeholder={`Search ${typeDef?.label ?? type}`} value={q} onChange={(e) => setQ(e.target.value)} />
           <button type="submit">Search</button>
+          {editable && (
+            <button type="button" className="primary" onClick={() => setAdding(true)}>
+              Add {typeDef?.label ?? type}
+            </button>
+          )}
         </form>
       </div>
+      {adding && (
+        <div className="panel" style={{ marginBottom: 12 }}>
+          <form
+            className="panel-body row"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (newLabel.trim()) create.mutate();
+            }}
+          >
+            <label className="row">
+              <span className="small muted">Name</span>
+              <input autoFocus value={newLabel} onChange={(e) => setNewLabel(e.target.value)} placeholder="EcoLux™ BT" style={{ width: 280 }} />
+            </label>
+            <button type="submit" className="primary" disabled={!newLabel.trim() || create.isPending}>
+              {create.isPending ? "Adding" : "Add and open"}
+            </button>
+            <button type="button" className="link" onClick={() => setAdding(false)}>
+              Cancel
+            </button>
+            {create.isError && <ErrorBox error={create.error} title="Could not add the record" />}
+          </form>
+          <div className="panel-body small muted" style={{ paddingTop: 0 }}>
+            Use the name exactly as it appears in your setup files, so uploads link products to it. You fill in the story,
+            care and sustainability copy on the next screen.
+          </div>
+        </div>
+      )}
       {list.isLoading && <Spinner />}
       {list.isError && <ErrorBox error={list.error} title="Could not load records" />}
       {list.data && list.data.rows.length === 0 && (
         <Empty title={search ? `No ${typeDef?.label ?? type} records match "${search}"` : `No ${typeDef?.label ?? type} records yet`}>
-          Records are created by imports or the admin seed; link products to them from the product detail page.
+          {editable ? `Add one with the Add ${typeDef?.label ?? type} button. ` : ""}Products link to a record from the product page, or from an upload whose column names the record.
         </Empty>
       )}
       {list.data && list.data.rows.length > 0 && (
