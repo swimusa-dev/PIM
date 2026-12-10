@@ -111,6 +111,12 @@ export function AppShell() {
         </span>
       </header>
       <div className="shell-banner">
+        {me.data && me.data.roles.length === 0 && (
+          <div className="banner error" role="status">
+            Your account {me.data.email} has no PIM role yet, so you can see products but no attribute values, and nothing you
+            upload or edit will be saved. Ask a PIM Admin to add you under Admin, User roles.
+          </div>
+        )}
         {stale && (
           <div className="banner warn" role="status">
             Style Master data is older than {h?.erp_stale_threshold_hours} hours
