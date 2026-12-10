@@ -163,7 +163,7 @@ def parse_csv(name: str, content: bytes, header_row: int | None = None, group_he
     return _build(name, None, grid, _idx(header_row), _idx(group_header_row), data_start=_idx(data_start_row))
 
 
-MAX_UNPACKED_BYTES = 200 * 1024 * 1024
+MAX_UNPACKED_BYTES = 100 * 1024 * 1024
 """An xlsx is a zip. A small crafted file can unpack to many gigabytes of sheet XML, so the unpacked size is
 checked before openpyxl builds every cell in memory."""
 

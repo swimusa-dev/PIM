@@ -560,6 +560,7 @@ def _write_report(wb: Workbook, user: CurrentUser, result: SetupFileResult, mode
         ws.append([r.row, r.style, r.color, r.name, labels.get(r.result, r.result), ", ".join(r.filled),
                    "\n".join(r.changed), ", ".join(r.blank), ", ".join(r.kept)])
         for c in ws[ws.max_row]:
+            _text_cell(c)
             c.alignment = wrap
     for letter, width in zip("ABCDEFGHI", (7, 11, 11, 28, 18, 50, 60, 40, 40), strict=True):
         ws.column_dimensions[letter].width = width
