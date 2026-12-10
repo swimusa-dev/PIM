@@ -169,13 +169,21 @@ checked before openpyxl builds every cell in memory."""
 
 
 def check_xlsx_size(content: bytes, limit: int = MAX_UNPACKED_BYTES) -> None:
+    too_big = f"The workbook unpacks to more than {limit // (1024 * 1024)} MB; split it into smaller files"
     try:
         with zipfile.ZipFile(io.BytesIO(content)) as zf:
-            unpacked = sum(i.file_size for i in zf.infolist())
+            unpacked = 0
+            for info in zf.infolist():
+                if info.file_size > limit:
+                    raise ValueError(too_big)
+                # The declared size can be forged, so count the bytes as they actually inflate.
+                with zf.open(info) as member:
+                    while chunk := member.read(1024 * 1024):
+                        unpacked += len(chunk)
+                        if unpacked > limit:
+                            raise ValueError(too_big)
     except zipfile.BadZipFile as exc:
         raise ValueError("The file is not a valid XLSX workbook") from exc
-    if unpacked > limit:
-        raise ValueError(f"The workbook unpacks to more than {limit // (1024 * 1024)} MB; split it into smaller files")
 
 
 def parse_xlsx(name: str, content: bytes, header_row: int | None = None, group_header_row: int | None = None,

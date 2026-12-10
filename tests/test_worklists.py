@@ -302,6 +302,15 @@ def test_xlsx_upload_rejects_a_zip_bomb(session, ingested, meta, admin):
         check_xlsx_size(content, limit=1024 * 1024)
     with pytest.raises(ValueError, match="not a valid XLSX"):
         check_xlsx_size(b"not a zip")
+    # A forged central directory that claims the member is tiny is still rejected: bytes are counted as they
+    # actually inflate, and zipfile itself truncates at the declared size and then fails the CRC check.
+    forged = bytearray(content)
+    name = b"xl/worksheets/sheet1.xml"
+    cd = forged.rfind(b"PK\x01\x02")
+    assert cd > 0 and forged[cd + 46:cd + 46 + len(name)] == name
+    forged[cd + 24:cd + 28] = (10).to_bytes(4, "little")  # uncompressed size in the central directory
+    with pytest.raises(ValueError, match="unpacks to more than|not a valid XLSX"):
+        check_xlsx_size(bytes(forged), limit=1024 * 1024)
     from pim.services.worklists import WorkListError
 
     with pytest.raises(WorkListError, match="not a valid XLSX"):
