@@ -22,6 +22,9 @@ import { ExportsPage } from "./pages/Exports";
 import { ExportDetailPage } from "./pages/ExportDetail";
 import { AiPage } from "./pages/Ai";
 import { AiRunPage } from "./pages/AiRun";
+import { WorkListsPage } from "./pages/WorkLists";
+import { WorkListPage } from "./pages/WorkList";
+import { ExportTemplatesPage } from "./pages/ExportTemplates";
 import { Empty } from "./components/Common";
 
 export function App() {
@@ -29,6 +32,9 @@ export function App() {
     <Routes>
       <Route element={<AppShell />}>
         <Route path="/" element={<HomePage />} />
+        <Route path="/work" element={<WorkListsPage />} />
+        <Route path="/work/:id" element={<WorkListPage />} />
+        <Route path="/export-templates" element={<ExportTemplatesPage />} />
         <Route path="/products" element={<ProductGridPage />} />
         <Route path="/products/:id" element={<ProductDetailPage />} />
         <Route path="/reference" element={<ReferenceIndexPage />} />

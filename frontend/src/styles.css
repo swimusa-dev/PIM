@@ -862,6 +862,13 @@ table.data.compact td {
 .grid-table td.rejected {
   background: var(--red-bg);
 }
+.grid-table td.gap {
+  background: var(--amber-bg);
+  box-shadow: inset 3px 0 0 var(--amber);
+}
+.grid-table td.gap.selected {
+  background: #f6e4bd;
+}
 .grid-table td.sticky-col,
 .grid-table th.sticky-col {
   position: sticky;
@@ -2077,4 +2084,133 @@ table.data tr.expanded-row > td {
 }
 table.data tr.protected-changed td {
   background: var(--red-bg);
+}
+
+
+/* ---- Work lists (simplified workflow, 2026-12-10) ---- */
+.stages {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 4px 0 12px;
+}
+.stages .stage {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-weight: 500;
+}
+.stages .stage.done {
+  border-color: var(--teal);
+  color: var(--teal-dark);
+}
+.stages .stage.current {
+  background: var(--teal-light);
+  border-color: var(--teal);
+  color: var(--teal-dark);
+}
+.stages .stage .num {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--border);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+}
+.stages .stage.done .num,
+.stages .stage.current .num {
+  background: var(--teal);
+  color: #fff;
+}
+.worklist-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  min-height: 0;
+}
+.worklist-page .grid-page {
+  flex: 1;
+  min-height: 420px;
+}
+.gap-columns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.gap-columns .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 12px;
+  cursor: pointer;
+}
+.gap-columns .chip.hot {
+  border-color: var(--amber);
+  background: var(--amber-bg);
+  color: var(--amber);
+}
+.gap-columns .chip.ok {
+  border-color: var(--green);
+  background: var(--green-bg);
+  color: var(--green);
+}
+.gap-columns .chip .count {
+  font-weight: 700;
+}
+.dropzone {
+  border: 2px dashed var(--border-strong);
+  border-radius: var(--radius);
+  padding: 20px;
+  text-align: center;
+  color: var(--text-muted);
+  background: var(--teal-faint);
+}
+.dropzone.active {
+  border-color: var(--teal);
+  background: var(--teal-light);
+}
+.shell-nav nav .nav-section {
+  margin-top: 10px;
+  padding: 6px 10px 2px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  font-weight: 600;
+  background: none;
+  border: none;
+  text-align: left;
+  cursor: pointer;
+  width: 100%;
+}
+.shell-nav nav .nav-section:hover {
+  color: var(--teal-dark);
+}
+.template-map {
+  width: 100%;
+  border-collapse: collapse;
+}
+.template-map th,
+.template-map td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: middle;
+}
+.template-map select {
+  max-width: 360px;
 }

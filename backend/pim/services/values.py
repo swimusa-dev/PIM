@@ -16,6 +16,7 @@ from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
 from pim.auth.identity import CurrentUser
+from pim.config import get_settings
 from pim.models import (
     AttributeDefinition,
     ChangeSet,
@@ -361,8 +362,9 @@ def set_value(session: Session, meta: Metadata, user: CurrentUser | None, entity
     if source_type == "default" and existing is not None and existing.source_type != "default":
         return WriteOutcome(code, "unchanged", "Existing value kept; defaults never overwrite")
 
-    # Draft path (DM-08): user may edit but not approve -> draft awaiting approval.
-    if not force and user is not None and not user.can_approve_group(attr.group_code):
+    # Draft path (DM-08): user may edit but not approve -> draft awaiting approval. Off by default since the
+    # 2026-12-10 simplification (PIM_AUTO_APPROVE_EDITS=false brings it back).
+    if not force and user is not None and not get_settings().auto_approve_edits and not user.can_approve_group(attr.group_code):
         proposed = {"value": typed.as_python(), "not_applicable": typed.not_applicable}
         open_draft = session.execute(select(ValueDraft).where(
             ValueDraft.entity_id == entity.id, ValueDraft.attribute_code == code, ValueDraft.channel_code == channel,
