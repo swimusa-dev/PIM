@@ -410,9 +410,17 @@ Phase 3 additions:
 
 ```bash
 git pull
-scripts/deploy.sh dev            # or prod
+(cd frontend && npm ci && npm run build)     # into backend/pim/static
+databricks bundle validate -t dev            # or prod
+databricks bundle deploy -t dev              # uploads the code and the job and app definitions; the app keeps running the old code
 databricks bundle run pim_bootstrap -t dev   # applies Alembic migrations and re-seeds metadata (upsert, never delete)
+databricks bundle run pim_app -t dev         # restarts the app on the new code
 ```
+
+Run the bootstrap before restarting the app. The app runs `create_all` on startup, so a restart first would create any
+new table itself and the migration that adds it would then find it in place. Migrations that add tables guard for
+that, but the order above keeps Alembic the one that creates them. `scripts/deploy.sh` does deploy and app restart in
+one go; for an upgrade that adds tables, run the steps above by hand instead.
 
 Schema changes: edit the models, run `alembic revision --autogenerate -m "<message>"` against a local database,
 review the file in `migrations/versions/`, commit it. Phase 3 is migration `f2ec7848d5b7` (new tables

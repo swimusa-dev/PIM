@@ -16,6 +16,16 @@ depends_on = None
 
 
 def upgrade() -> None:
+    # The app runs create_all on startup, so when the app restarts before the bootstrap job runs, both tables
+    # already exist with this exact shape. Skip what is there instead of failing the whole upgrade.
+    existing = sa.inspect(op.get_bind()).get_table_names()
+    if 'work_list' not in existing:
+        _work_list()
+    if 'export_template' not in existing:
+        _export_template()
+
+
+def _work_list() -> None:
     op.create_table('work_list',
     sa.Column('id', sa.String(length=36), nullable=False),
     sa.Column('created_at', sa.DateTime(timezone=True), nullable=False),
@@ -36,6 +46,9 @@ def upgrade() -> None:
     sa.PrimaryKeyConstraint('id')
     )
     op.create_index('ix_work_list_owner', 'work_list', ['created_by', 'created_at'])
+
+
+def _export_template() -> None:
     op.create_table('export_template',
     sa.Column('id', sa.String(length=36), nullable=False),
     sa.Column('created_at', sa.DateTime(timezone=True), nullable=False),
