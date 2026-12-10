@@ -272,6 +272,8 @@ export const api = {
       get<ReferenceEntityList>(`/api/reference-entities/${encodeURIComponent(type)}${qs(params)}`),
     detail: (type: string, id: string) =>
       get<ReferenceEntityRow>(`/api/reference-entities/${encodeURIComponent(type)}/${encodeURIComponent(id)}`),
+    create: (type: string, label: string) =>
+      post<ReferenceEntityRow>(`/api/reference-entities/${encodeURIComponent(type)}`, { label }),
     save: (type: string, id: string, values: Record<string, unknown>, confirm: boolean) =>
       put<ReferenceImpact>(
         `/api/reference-entities/${encodeURIComponent(type)}/${encodeURIComponent(id)}${confirm ? "?confirm=true" : ""}`,
