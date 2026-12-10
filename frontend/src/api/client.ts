@@ -475,11 +475,12 @@ export const api = {
   worklists: {
     list: (mine = false) => get<WorkList[]>(`/api/worklists${qs({ mine })}`),
     detail: (id: string) => get<WorkList>(`/api/worklists/${encodeURIComponent(id)}`),
-    create: (input: { file?: File | null; text?: string; name?: string }) => {
+    create: (input: { file?: File | null; text?: string; name?: string; approveAll?: boolean }) => {
       const fd = new FormData();
       if (input.file) fd.append("file", input.file);
       if (input.text) fd.append("text", input.text);
       if (input.name) fd.append("name", input.name);
+      if (input.approveAll) fd.append("approve_all", "true");
       return request<WorkList>("/api/worklists", { method: "POST", body: fd });
     },
     patch: (id: string, body: { name?: string; template_id?: string | null }) =>

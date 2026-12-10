@@ -21,10 +21,11 @@ export function WorkListsPage() {
   const [text, setText] = useState("");
   const [name, setName] = useState("");
   const [drag, setDrag] = useState(false);
+  const [approveAll, setApproveAll] = useState(false);
   const [toDelete, setToDelete] = useState<WorkList | null>(null);
 
   const create = useMutation({
-    mutationFn: () => api.worklists.create({ file, text: file ? undefined : text, name }),
+    mutationFn: () => api.worklists.create({ file, text: file ? undefined : text, name, approveAll: !!file && approveAll }),
     onSuccess: (wl) => {
       void qc.invalidateQueries({ queryKey: ["worklists"] });
       toast(`${wl.matched} style-color${wl.matched === 1 ? "" : "s"} matched`, wl.matched ? "ok" : "warn");
@@ -43,9 +44,13 @@ export function WorkListsPage() {
     e.preventDefault();
     setDrag(false);
     const f = e.dataTransfer.files?.[0];
-    if (f) setFile(f);
+    if (f) chooseFile(f);
   };
-  const canStart = !!file || text.trim().length > 0;
+  const canStart = file ? approveAll : text.trim().length > 0;
+  const chooseFile = (f: File | null) => {
+    setFile(f);
+    setApproveAll(false);
+  };
 
   return (
     <div className="stack gap16">
@@ -64,7 +69,8 @@ export function WorkListsPage() {
           <div className="panel-body stack gap12">
             <p className="small muted">
               A CSV or Excel file with a Style #, Style-Color, SKU or UPC column. Any other column whose header matches a PIM field
-              (Product name, Key Words, Care instructions...) is loaded into the PIM as you upload, and counts as approved.
+              (Product name, Key Words, Care instructions...) is loaded into the PIM as you upload. Those values land as approved,
+              so the file is the place to get them right. Edits made later in the grid go through the usual approval step.
             </p>
             <div
               className={`dropzone${drag ? " active" : ""}`}
@@ -78,16 +84,26 @@ export function WorkListsPage() {
               {file ? (
                 <div>
                   <strong>{file.name}</strong>{" "}
-                  <button className="link small" onClick={() => setFile(null)}>
+                  <button className="link small" onClick={() => chooseFile(null)}>
                     remove
                   </button>
                 </div>
               ) : (
                 <div>
-                  Drop a file here, or <input type="file" accept=".csv,.txt,.xlsx,.xlsm" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+                  Drop a file here, or <input type="file" accept=".csv,.txt,.xlsx,.xlsm" onChange={(e) => chooseFile(e.target.files?.[0] ?? null)} />
                 </div>
               )}
             </div>
+            {file && (
+              <label className="small" style={{ display: "flex", flexWrap: "nowrap", alignItems: "flex-start", gap: 8, cursor: "pointer" }}>
+                <input type="checkbox" checked={approveAll} onChange={(e) => setApproveAll(e.target.checked)} style={{ marginTop: 3 }} />
+                <span>
+                  I confirm that every value in <strong>{file.name}</strong> is approved. Each column that matches a PIM field is loaded as
+                  approved data and replaces what the PIM holds for those style-colors, with no approval step. The upload is recorded as a
+                  change set that an admin can roll back.
+                </span>
+              </label>
+            )}
           </div>
         </div>
         <div className="panel">

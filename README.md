@@ -104,10 +104,13 @@ The nav now leads with one four-stage flow, built from the owner decisions of 20
    SKUs or UPCs the ERP already knows, or pastes them. Every line resolves to style-colors: a style brings every color, a
    SKU or UPC rolls up to its style-color. Lines that match nothing are listed with the reason. Any other column whose
    header matches a PIM field (by setup file alias, attribute label or code) is loaded as an approved value as part of
-   the upload, with provenance `import` and a change set, so it can be rolled back.
+   the upload, with provenance `import` and a change set, so it can be rolled back. Before the upload runs, the
+   uploader ticks a confirmation that every value in the file is approved; a file with value columns is refused
+   without it, and a file of identifiers alone needs no confirmation.
 2. **Review every field.** The list opens in the product grid locked to those style-colors, at style-color level, with
-   every attribute available in the column chooser and saved views. Edits land as approved values by default
-   (`PIM_AUTO_APPROVE_EDITS`, on; set it to `false` to bring the DM-08 draft and approval step back). In a work list a
+   every attribute available in the column chooser and saved views. Grid edits keep the DM-08 approval step: an editor
+   without approve rights on the group lands a draft for an approver (`PIM_AUTO_APPROVE_EDITS=true` skips that step
+   everywhere, off by default). In a work list a
    style-level field shown on a style-color row is edited through to the owning style, so one grid fills the whole file.
 3. **Pick a template, see the gaps.** Choosing an export template runs the gap analysis: per row and per column, every
    cell that export would leave blank, highlighted in the grid, with a "show only rows with gaps" switch. Channel

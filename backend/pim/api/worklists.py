@@ -61,7 +61,7 @@ def _owner_or_admin(user: CurrentUser, wl: WorkList) -> None:
 
 @router.post("")
 async def create(file: UploadFile | None = File(None), text: str | None = Form(None), name: str | None = Form(None),
-                 session: Session = Depends(get_session), meta: Metadata = Depends(get_meta),
+                 approve_all: bool = Form(False), session: Session = Depends(get_session), meta: Metadata = Depends(get_meta),
                  user: CurrentUser = Depends(get_current_user)) -> dict:
     content = None
     file_name = None
@@ -71,7 +71,8 @@ async def create(file: UploadFile | None = File(None), text: str | None = Form(N
             raise HTTPException(413, "The file is larger than 50 MB")
         file_name = safe_filename(file.filename, "list.xlsx")
     try:
-        wl = svc.create_work_list(session, meta, user, name=name, file_name=file_name, content=content, text=text)
+        wl = svc.create_work_list(session, meta, user, name=name, file_name=file_name, content=content, text=text,
+                                  approve_all=approve_all)
     except svc.WorkListError as exc:
         raise HTTPException(400, str(exc)) from exc
     session.commit()

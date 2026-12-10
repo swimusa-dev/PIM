@@ -336,7 +336,7 @@ def load_values(session: Session, meta: Metadata, user: CurrentUser, parsed: Par
                 continue
             for t in targets:
                 out = set_value(session, meta, user, t, attr, raw, source_type="import", source_ref=source_ref, change_set=cs,
-                                approval_state="approved")
+                                approval_state="approved", confirmed=True)
                 if out.outcome == "approved":
                     c["written"] += 1
                     total += 1
@@ -361,8 +361,15 @@ def load_values(session: Session, meta: Metadata, user: CurrentUser, parsed: Par
 # ---------------------------------------------------------------------------------------------------
 # Creating and reading work lists
 # ---------------------------------------------------------------------------------------------------
+CONFIRM_MESSAGE = ("The file has columns that would load into the PIM as approved values. Confirm that every value in "
+                   "the file is approved, or remove those columns and upload the identifiers alone")
+
+
 def create_work_list(session: Session, meta: Metadata, user: CurrentUser, *, name: str | None = None,
-                     file_name: str | None = None, content: bytes | None = None, text: str | None = None) -> WorkList:
+                     file_name: str | None = None, content: bytes | None = None, text: str | None = None,
+                     approve_all: bool = False) -> WorkList:
+    """`approve_all` is the uploader's confirmation that every value column in the file lands approved. Without it a
+    file that carries value columns is refused before anything is written."""
     if content is not None and file_name:
         try:
             parsed_all = parse_upload(file_name, content)
@@ -375,6 +382,8 @@ def create_work_list(session: Session, meta: Metadata, user: CurrentUser, *, nam
         keys = detect_key_columns(headers)
         if not keys.any:
             raise WorkListError("Could not find an identifier column: the file needs a Style #, Style-Color, SKU or UPC column")
+        if not approve_all and map_value_columns(meta, headers, keys.names())[0]:
+            raise WorkListError(CONFIRM_MESSAGE)
     elif text and text.strip():
         parsed = parse_lines(text)
         headers = ["Identifier"]
