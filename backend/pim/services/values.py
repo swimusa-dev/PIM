@@ -326,8 +326,10 @@ def set_value(session: Session, meta: Metadata, user: CurrentUser | None, entity
               attr: AttributeDefinition, raw: Any, *, channel_code: str | None = None,
               source_type: str = "user", source_ref: str | None = None, change_set: ChangeSet | None = None,
               raw_value: str | None = None, ai_generated: bool = False, force: bool = False,
-              approval_state: str | None = None) -> WriteOutcome:
-    """Write one value with provenance. `force=True` is for system sources (ERP ingest, restore)."""
+              approval_state: str | None = None, confirmed: bool = False) -> WriteOutcome:
+    """Write one value with provenance. `force=True` is for system sources (ERP ingest, restore). `confirmed=True`
+    is for a person who confirmed, on the upload itself, that every value in their file is approved: edit rights
+    still apply, the DM-08 draft step does not."""
     channel = channel_code or ""
     code = attr.code
     # --- rules that do not depend on rights ------------------------------------------------------
@@ -362,9 +364,10 @@ def set_value(session: Session, meta: Metadata, user: CurrentUser | None, entity
     if source_type == "default" and existing is not None and existing.source_type != "default":
         return WriteOutcome(code, "unchanged", "Existing value kept; defaults never overwrite")
 
-    # Draft path (DM-08): user may edit but not approve -> draft awaiting approval. Off by default since the
-    # 2026-12-10 simplification (PIM_AUTO_APPROVE_EDITS=false brings it back).
-    if not force and user is not None and not get_settings().auto_approve_edits and not user.can_approve_group(attr.group_code):
+    # Draft path (DM-08): user may edit but not approve -> draft awaiting approval. Skipped for a confirmed upload,
+    # or everywhere when PIM_AUTO_APPROVE_EDITS=true.
+    if (not force and not confirmed and user is not None and not get_settings().auto_approve_edits
+            and not user.can_approve_group(attr.group_code)):
         proposed = {"value": typed.as_python(), "not_applicable": typed.not_applicable}
         open_draft = session.execute(select(ValueDraft).where(
             ValueDraft.entity_id == entity.id, ValueDraft.attribute_code == code, ValueDraft.channel_code == channel,

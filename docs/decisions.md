@@ -79,7 +79,7 @@ Decided by the owner on a call on 2026-12-10, to get the team using the PIM. Bui
 
 | # | Question | Decision | Where it lands |
 |---|---|---|---|
-| 1 | Approvals | A value from an uploaded spreadsheet, or typed by an editor, counts as approved. Approval is an optional setting, off by default (`PIM_AUTO_APPROVE_EDITS=true`) | `config.auto_approve_edits`, `services/values.set_value` draft path, `services/worklists.load_values` |
+| 1 | Approvals | A value from an uploaded spreadsheet counts as approved, once the uploader confirms on the upload that every value in the file is approved (revised 2026-12-10 after the merge: grid edits keep the DM-08 approval step; `PIM_AUTO_APPROVE_EDITS=true` is an optional override that skips it everywhere) | `config.auto_approve_edits`, `services/values.set_value` `confirmed` path, `services/worklists.create_work_list` `approve_all`, the confirmation on `/work` |
 | 2 | Grid level | Style-color level, with UPCs and SKUs rolled up to their style-color (style, color, size is the UPC's unique combination) | `services/worklists.resolve_rows`; the work list grid is locked to style-color and edits style-level fields through to the style |
 | 3 | Export templates | Keep the three started (setup file, Shopify, the Rithum feeds). No Amazon file yet. Users can upload the file a channel gives them, map its columns and save it as a template | `services/export_templates`, `models.ExportTemplate`, `/export-templates` |
 | 4 | Inputs | Blue Cherry is the core and the user's upload seeds the rest. Shopify is an output, not an input. Air stays out of the match step | `services/worklists.create_work_list`; no Shopify or Air pull in the flow |

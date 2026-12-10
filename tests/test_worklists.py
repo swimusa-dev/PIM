@@ -68,14 +68,24 @@ def test_pasted_list_matches_styles_style_colors_upcs_and_skus(session, ingested
     assert wl.values_written == 0 and wl.loaded_columns == []
 
 
-def test_upload_loads_extra_columns_as_approved_values(session, ingested, meta, merch, auto_approve):
-    # merch has edit-only rights on this group: with auto-approval on, the value still lands approved, not as a draft
+def test_upload_loads_extra_columns_as_approved_values(session, ingested, meta, merch):
+    # merch has edit-only rights on this group and grid auto-approval is off: a confirmed upload still lands approved
+    from pim.services.worklists import CONFIRM_MESSAGE, WorkListError
+
     merch.data_rights["style_details"] = "edit"
     content = _xlsx(["Style #", "Color Code", "Product name", "Customer-facing color name", "Country Of Origin", "Mystery"],
                     [["200809", "FVP", "Skylar Top", "Festival Pink", "Peru", "x"],
                      ["200809", "ECB", "Skylar Top", "Eco Black", "", "y"],
                      ["300100", "", "Navy One Piece", "", "", ""]])
-    wl = create_work_list(session, meta, merch, name="Resort drop", file_name="drop.xlsx", content=content)
+    # without the uploader's confirmation a file with value columns is refused before anything is written
+    with pytest.raises(WorkListError, match="Confirm that every value"):
+        create_work_list(session, meta, merch, name="Resort drop", file_name="drop.xlsx", content=content)
+    assert session.execute(select(WorkList)).first() is None
+    assert CONFIRM_MESSAGE.startswith("The file has columns")
+    # identifiers alone need no confirmation
+    ids_only = create_work_list(session, meta, merch, file_name="ids.xlsx", content=_xlsx(["Style #", "Color Code"], [["200809", "FVP"]]))
+    assert ids_only.values_written == 0 and ids_only.loaded_columns == []
+    wl = create_work_list(session, meta, merch, name="Resort drop", file_name="drop.xlsx", content=content, approve_all=True)
     assert wl.name == "Resort drop" and wl.lines == 3 and len(wl.entity_ids) == 3
     cols = {c["header"]: c for c in wl.loaded_columns}
     assert cols["Product name"]["attribute_code"] == "product_name"
@@ -185,7 +195,7 @@ def test_templates_list_suggest_save_and_export(session, ingested, meta, admin):
     assert ws["A2"].value == "200809" and ws["B2"].value == "FVP" and ws["D2"].value == "Skylar Top"
 
 
-def test_work_list_api_end_to_end(session, ingested, meta, admin, auto_approve):
+def test_work_list_api_end_to_end(session, ingested, meta, admin):
     if not session.execute(select(UserRole).where(UserRole.email == "admin@swimusa.com", UserRole.role_code == "pim_admin")).first():
         session.add(UserRole(email="admin@swimusa.com", role_code="pim_admin", brand_scopes=[]))
     session.commit()
@@ -194,6 +204,9 @@ def test_work_list_api_end_to_end(session, ingested, meta, admin, auto_approve):
     client = TestClient(app)
     content = _xlsx(["UPC", "Product name"], [["840000000011", "Skylar Top"], ["840000000052", "Navy One Piece"], ["1", ""]])
     r = client.post("/api/worklists", headers=ADMIN, data={"name": "UPC drop"}, files={"file": ("drop.xlsx", content, "application/octet-stream")})
+    assert r.status_code == 400 and "Confirm that every value" in r.json()["detail"]
+    r = client.post("/api/worklists", headers=ADMIN, data={"name": "UPC drop", "approve_all": "true"},
+                    files={"file": ("drop.xlsx", content, "application/octet-stream")})
     assert r.status_code == 200, r.text
     wl = r.json()
     assert wl["matched"] == 2 and wl["values_written"] == 2 and wl["unmatched"][0]["value"] == "1"
@@ -235,7 +248,7 @@ def test_work_list_api_end_to_end(session, ingested, meta, admin, auto_approve):
     assert session.get(WorkList, wl["id"]) is None
 
 
-def test_review_fixes_sheet_title_color_header_sku_fallback_and_first_row_note(session, ingested, meta, admin, auto_approve):
+def test_review_fixes_sheet_title_color_header_sku_fallback_and_first_row_note(session, ingested, meta, admin):
     from pim.models import IdentifierAlias
     from pim.services.export_templates import export_file
 
@@ -255,7 +268,7 @@ def test_review_fixes_sheet_title_color_header_sku_fallback_and_first_row_note(s
     assert len(wl.entity_ids) == 1
     # differing style-level values on later rows of the same style are reported, not silently dropped
     content = _xlsx(["Style #", "Color Code", "Product name"], [["200809", "FVP", "Skylar Top"], ["200809", "ECB", "Skylar Bralette"]])
-    wl = create_work_list(session, meta, admin, file_name="drop.xlsx", content=content)
+    wl = create_work_list(session, meta, admin, file_name="drop.xlsx", content=content, approve_all=True)
     col = wl.loaded_columns[0]
     assert col["written"] == 1 and col["rejected"] == 1 and "first row" in col["reasons"][0]
 
