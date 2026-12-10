@@ -22,7 +22,7 @@ from pim.models._common import utcnow
 from pim.normalization.core import normalize_identifier
 from pim.services.metadata import Metadata
 from pim.services.readiness import refresh_snapshots
-from pim.services.values import ValueError_, coerce, new_change_set, set_value
+from pim.services.values import ValueError_, coerce, erp_fillable, new_change_set, set_value
 
 STYLE_HEADERS = {"style", "style #", "style#", "style number", "style no", "style no.", "style_number", "stylenumber", "style code"}
 COLOR_HEADERS = {"color code", "color_code", "colorcode", "colour code", "color cd", "clr code"}
@@ -350,16 +350,22 @@ _DERIVED = {
 
 
 def loadable_attributes(meta: Metadata, user: CurrentUser) -> list[dict]:
-    """The fields a person can pick for a file column: editable, not owned by the ERP, at style or style-color level."""
+    """The fields a person can pick for a file column, at style or style-color level: the groups they can edit, then
+    the Blue Cherry fields an upload may fill where Blue Cherry is blank."""
     out = []
     for a in meta.attributes.values():
         g = meta.groups.get(a.group_code)
-        if a.status == "deprecated" or a.level not in ("style", "style_color") or a.is_erp or (g and g.read_only):
+        if a.status == "deprecated" or a.level not in ("style", "style_color"):
             continue
-        if not user.can_edit_group(a.group_code):
+        if a.is_erp or (g and g.read_only):
+            if not erp_fillable(meta, user, a):
+                continue
+        elif not user.can_edit_group(a.group_code):
             continue
-        out.append({"code": a.code, "label": a.label, "group": g.label if g else a.group_code, "level": a.level,
-                    "data_type": a.data_type, "_order": (g.sort_order if g else 999, a.sort_order, a.code)})
+        erp = a.is_erp or bool(g and g.read_only)
+        out.append({"code": a.code, "label": a.label, "group": "Blue Cherry (fills blanks only)" if erp else (g.label if g else a.group_code),
+                    "level": a.level, "data_type": a.data_type,
+                    "_order": (10_000 if erp else (g.sort_order if g else 999), a.sort_order, a.code)})
     out.sort(key=lambda x: x.pop("_order"))
     return out
 
@@ -401,7 +407,7 @@ def plan_columns(session: Session, meta: Metadata, user: CurrentUser, parsed: Pa
         filled = [c for c in cells if c]
         plan = {"header": h, "group": col.group, "samples": list(dict.fromkeys(filled))[:3], "filled": len(filled),
                 "rows": len(cells), "status": "unmapped", "attribute_code": None, "attribute_label": None,
-                "matched_by": None, "reason": None, "ok": 0, "invalid": 0, "invalid_samples": []}
+                "matched_by": None, "reason": None, "ok": 0, "invalid": 0, "invalid_samples": [], "erp_fill": False}
         out.append(plan)
         if h in key_names:
             plan.update(status="key", reason="Identifies the product")
@@ -445,17 +451,22 @@ def plan_columns(session: Session, meta: Metadata, user: CurrentUser, parsed: Pa
         if code in used:
             plan.update(status="duplicate", reason=f"Another column already loads {attr.label}")
             continue
-        if attr.is_erp or (group and group.read_only):
-            plan.update(status="erp", reason="The PIM keeps the Blue Cherry value, so this column is not loaded")
+        erp_owned = attr.is_erp or bool(group and group.read_only)
+        if erp_owned and not erp_fillable(meta, user, attr):
+            plan.update(status="erp", reason="Owned by Blue Cherry and not filled from a file")
             continue
         if attr.level not in ("style", "style_color"):
             plan.update(status="sku", reason="Size-level field: load it from a file with a SKU or UPC on each row")
             continue
-        if not user.can_edit_group(attr.group_code):
+        if not erp_owned and not user.can_edit_group(attr.group_code):
             plan.update(status="no_rights", reason=f"You have no edit rights on {group.label if group else attr.group_code}")
             continue
         used.add(code)
         plan["status"] = "load" if filled else "empty"
+        if erp_owned:
+            plan["erp_fill"] = True
+            plan["reason"] = ("Fills only where Blue Cherry is blank. A Blue Cherry value is kept, and one added in Blue "
+                              "Cherry later replaces the file's value")
         if not filled:
             plan["reason"] = "Blank in every row"
         errors: dict[str, str | None] = {}
@@ -477,7 +488,8 @@ def load_values(session: Session, meta: Metadata, user: CurrentUser, parsed: Par
         return [], 0, None
     cs = new_change_set(session, "import", user.email, description, source_ref=source_ref)
     values = UploadValues(session, meta)
-    counts = {h: {"header": h, "attribute_code": code, "written": 0, "unchanged": 0, "rejected": 0, "reasons": []} for h, code in mapping.items()}
+    counts = {h: {"header": h, "attribute_code": code, "written": 0, "unchanged": 0, "kept_erp": 0, "rejected": 0, "reasons": []}
+              for h, code in mapping.items()}
     first_row_note = "style-level field: the first row of each style sets it; later rows of that style with a different value were ignored"
     rows_by_line = {i: r for i, r in enumerate(parsed.rows[:MAX_LINES], start=parsed.data_start_row)}
     touched: dict[str, ProductEntity] = {}
@@ -530,13 +542,15 @@ def load_values(session: Session, meta: Metadata, user: CurrentUser, parsed: Par
                 continue
             for t in targets:
                 out = set_value(session, meta, user, t, attr, typed, source_type="import", source_ref=source_ref, change_set=cs,
-                                approval_state="approved", confirmed=True)
+                                approval_state="approved", confirmed=True, fill_erp_blank=True)
                 if out.outcome == "approved":
                     c["written"] += 1
                     total += 1
                     touched[t.id] = t
                 elif out.outcome == "unchanged":
                     c["unchanged"] += 1
+                elif out.outcome == "kept":
+                    c["kept_erp"] += 1
                 else:
                     c["rejected"] += 1
                     if out.message and out.message not in c["reasons"]:

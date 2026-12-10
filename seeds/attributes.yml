@@ -39,7 +39,7 @@ attributes:
   - {code: fabric, label: Fabric, data_type: reference_entity, level: style_color, group_code: style_details, source_of_truth: pim, status: confirmed, reference_type_code: fabric}
 
   # ---- Design & Tech ---------------------------------------------------------------------------
-  - {code: care_instructions, label: Care instructions, data_type: single_select, level: style, group_code: design_tech, source_of_truth: pim, status: confirmed, option_list_code: care_instructions, help_text: "Prefer the Fabric entity's care instructions; this overrides per style."}
+  - {code: care_instructions, label: Care instructions, data_type: text, level: style, group_code: design_tech, source_of_truth: pim, status: confirmed, option_list_code: null, help_text: "Free text: care differs by brand and style. When set it overrides the Fabric record's care instructions."}
   - {code: product_measurements, label: Product measurements, data_type: rich_text, level: style, group_code: design_tech, source_of_truth: pim, status: proposed, unit: in, help_text: "Measurements with units, for example front rise 3 1/4 in."}
   - {code: weight, label: Weight, data_type: number, level: style_color, group_code: design_tech, source_of_truth: pim, status: proposed, unit: lb, validation: {min: 0, max: 50}}
   - {code: lining, label: Lining, data_type: single_select, level: style, group_code: design_tech, source_of_truth: pim, status: proposed, option_list_code: lining, allows_not_applicable: true}

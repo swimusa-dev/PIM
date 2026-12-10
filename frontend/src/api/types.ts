@@ -1880,6 +1880,7 @@ export interface WorkListLoadedColumn {
   attribute_code: string;
   written: number;
   unchanged: number;
+  kept_erp?: number;
   rejected: number;
   reasons: string[];
 }
@@ -1931,6 +1932,7 @@ export interface UploadColumnPlan {
   ok: number;
   invalid: number;
   invalid_samples: { value: string; error: string }[];
+  erp_fill: boolean;
 }
 
 export interface UploadFieldChoice {

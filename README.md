@@ -106,9 +106,10 @@ The nav now leads with one four-stage flow, built from the owner decisions of 20
    **mapping step** (`POST /api/worklists/preview`, nothing written): every other column is matched to a PIM field (the
    person's saved pick for that header first, then setup file alias, attribute label or code), and every value is
    checked the way the load will check it. Options match by code or label; Fabric and Print columns match a reference
-   record by code or label. Columns the PIM never loads from a file are said so with the reason: Blue Cherry owns it,
-   the PIM works it out (Category, Size Range), or it lives on a Fabric or Print record (Sustainability, Secondary
-   Description). The person confirms each match or picks another field or "Don't load"; their picks are sent as
+   record by code or label. A Blue Cherry field loads only where Blue Cherry is blank (the PIM is the source of truth,
+   Blue Cherry seeds it; a Blue Cherry value added later replaces the upload's, and a blank never wipes it: D-20).
+   Columns the PIM never loads from a file are said so with the reason: the PIM works it out (Category, Size Range),
+   it is a size-level field, or it lives on a Fabric or Print record (Sustainability, Secondary Description). The person confirms each match or picks another field or "Don't load"; their picks are sent as
    `column_map` and remembered per person and header (`column_map_choice`). Loaded columns land as approved values with
    provenance `import` and a change set, so they can be rolled back. Before the upload runs, the uploader ticks a
    confirmation that every value in the file is approved; a file with value columns is refused without it, and a file of

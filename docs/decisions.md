@@ -86,3 +86,13 @@ Decided by the owner on a call on 2026-12-10, to get the team using the PIM. Bui
 | 5 | Gaps | One product screen shows every field; the gap analysis runs when a template is picked and highlights every field that export would leave blank | `services/export_templates.gap_analysis`, `pages/WorkList.tsx`, `ProductGridPage` `gapCells` |
 
 Nav: Home, Work a list, All products, Export templates, Admin; everything else under Advanced (hidden, not deleted) until the team asks for it.
+
+## D-20 The PIM is the source of truth; Blue Cherry seeds it (2026-12-10)
+
+Decided by the owner on 2026-12-10, after the VA Resort 2027 setup file showed gaps for columns that had data.
+
+| # | Question | Decision | Where it lands |
+|---|---|---|---|
+| 1 | A Blue Cherry field that is blank | A blank in Blue Cherry is a problem, not the answer. A confirmed upload fills a Blue Cherry field where Blue Cherry has no value; where Blue Cherry has one, the PIM keeps it. A value added in Blue Cherry later replaces the upload's, and a Blue Cherry load with the field still blank never wipes it. Cost stays restricted; the uploader needs the `import` permission. Grid edits to Blue Cherry fields stay read-only | `services/values.erp_fillable` and `set_value(fill_erp_blank=True)`, `services/ingest._filled_in_pim`, the mapping step on `/work` |
+| 2 | Care instructions | Free text, because care differs by brand and style. Stored option codes became their wording (migration `b3d8f1a2c6e4`). The Fabric record's care instructions stay a pick list | `seeds/attributes.yml` |
+| 3 | Mapping a file's columns | The upload shows every column with its matched PIM field and a value-by-value check before anything loads; the person confirms or picks another field, and their picks are remembered per header | `services/worklists.plan_columns`, `preview_upload`, `components/ColumnMapping.tsx` |

@@ -46,7 +46,7 @@ function MatchSummary({ wl, onAdd, canEdit }: { wl: WorkList; onAdd: (text: stri
   const [open, setOpen] = useState(false);
   const [more, setMore] = useState("");
   const [adding, setAdding] = useState(false);
-  const loaded = wl.loaded_columns.filter((c) => c.written || c.rejected || c.unchanged);
+  const loaded = wl.loaded_columns.filter((c) => c.written || c.rejected || c.unchanged || c.kept_erp);
   return (
     <div className="panel">
       <div className="panel-body stack gap8">
@@ -135,6 +135,7 @@ function MatchSummary({ wl, onAdd, canEdit }: { wl: WorkList; onAdd: (text: stri
                       <th>PIM field</th>
                       <th>Written</th>
                       <th>Unchanged</th>
+                      <th title="Blue Cherry already had a value, so the PIM kept it">Kept Blue Cherry value</th>
                       <th>Rejected</th>
                     </tr>
                   </thead>
@@ -145,6 +146,7 @@ function MatchSummary({ wl, onAdd, canEdit }: { wl: WorkList; onAdd: (text: stri
                         <td className="small">{c.attribute_code}</td>
                         <td>{c.written}</td>
                         <td>{c.unchanged}</td>
+                        <td>{c.kept_erp ?? 0}</td>
                         <td>
                           {c.rejected}
                           {c.reasons.length > 0 && <div className="faint small">{c.reasons.join("; ")}</div>}
@@ -156,7 +158,7 @@ function MatchSummary({ wl, onAdd, canEdit }: { wl: WorkList; onAdd: (text: stri
               )}
               {wl.skipped_columns.length > 0 && (
                 <div className="faint small" style={{ marginTop: 6 }}>
-                  Not loaded (no matching PIM field): {wl.skipped_columns.join(", ")}
+                  Not loaded: {wl.skipped_columns.join(", ")}
                 </div>
               )}
             </div>

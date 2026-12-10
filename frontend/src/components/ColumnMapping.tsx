@@ -123,7 +123,7 @@ export function ColumnMapping({
                   </td>
                   <td className="small">
                     {statusBadge(c)}
-                    {c.reason && !["key", "load", "empty"].includes(c.status) && <div className="muted">{c.reason}</div>}
+                    {c.reason && (c.erp_fill || !["key", "load", "empty"].includes(c.status)) && <div className="muted">{c.reason}</div>}
                     {c.invalid_samples.map((x) => (
                       <div key={x.value} className="mapping-error">
                         {x.error}

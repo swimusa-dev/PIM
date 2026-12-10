@@ -19,6 +19,7 @@ from pim.models import (
     ValueDraft,
     WorkList,
 )
+from pim.models._common import utcnow
 from pim.services.export_templates import (
     gap_analysis,
     get_template,
@@ -101,9 +102,9 @@ def test_upload_loads_extra_columns_as_approved_values(session, ingested, meta, 
     # style-level: written once per style (200809, 300100), not once per color
     assert cols["Product name"]["written"] == 2
     assert cols["Customer-facing color name"]["written"] == 2
-    # the ERP owns country of origin: the column is never loaded
-    assert "Country Of Origin" not in cols
-    assert wl.skipped_columns == ["Country Of Origin", "Mystery"]
+    # Blue Cherry already has a country of origin for 200809-FVP: the PIM keeps it (the other rows are blank in the file)
+    assert (cols["Country Of Origin"]["written"], cols["Country Of Origin"]["kept_erp"]) == (0, 1)
+    assert wl.skipped_columns == ["Mystery"]
     assert wl.values_written == 4 and wl.change_set_id
     fvp = _sc(session, "200809", "FVP")
     pv = session.execute(select(ProductValue).where(ProductValue.entity_id == fvp.id, ProductValue.attribute_code == "customer_color_name")).scalar_one()
@@ -150,18 +151,19 @@ def test_mapping_step_explains_every_column(session, ingested, meta, admin):
     assert cols["Fit Details"]["attribute_code"] == "bullet_points"
     assert cols["Category"]["status"] == "derived" and cols["Size Range"]["status"] == "derived"
     assert cols["Sustainability"]["status"] == "reference_record" and "Fabric" in cols["Sustainability"]["reason"]
-    assert cols["Delivery Date"]["status"] == "erp"
+    # a Blue Cherry field loads where Blue Cherry is blank
+    assert (cols["Delivery Date"]["status"], cols["Delivery Date"]["erp_fill"]) == ("load", True)
     assert cols["Inseam"]["status"] == "empty"
     assert cols["Nope"]["status"] == "unmapped"
     # Fabric records match by label, ignoring case and spacing; an unknown one is named
     fab = cols["Fabrication"]
     assert (fab["attribute_code"], fab["ok"], fab["invalid"]) == ("fabric", 1, 1)
     assert "No Fabric record named 'Unknown Fabric'" in fab["invalid_samples"][0]["error"]
-    # options match by label as well as code
+    # care instructions are free text, so any wording loads
     care = cols["Care Instructions"]
-    assert (care["ok"], care["invalid"]) == (1, 1)
-    assert any(c["code"] == "care_instructions" for c in p["choices"])
-    assert not any(c["code"] in ("fit_details", "erp_delivery_date") for c in p["choices"])
+    assert (care["ok"], care["invalid"]) == (2, 0)
+    codes = {c["code"] for c in p["choices"]}
+    assert "care_instructions" in codes and "erp_delivery_date" in codes and "fit_details" not in codes
 
 
 def test_mapping_choices_override_and_are_remembered(session, ingested, meta, admin):
@@ -191,17 +193,54 @@ def test_upload_loads_fabric_and_option_labels(session, ingested, meta, admin):
     fabric = ReferenceEntity(type_code="fabric", code="ecolux", label="EcoLux™ BT")
     session.add(fabric)
     session.flush()
-    content = _xlsx(["Style #", "Color Code", "Fabrication", "Care Instructions"],
-                    [["200809", "FVP", " ecolux™ bt", "hand wash cold. dry flat."]])
+    content = _xlsx(["Style #", "Color Code", "Fabrication", "Coverage", "Care Instructions"],
+                    [["200809", "FVP", " ecolux™ bt", "MODERATE", "Hand Wash Cold, Dry Flat, Do Not Iron"]])
     wl = create_work_list(session, meta, admin, file_name="a.xlsx", content=content, approve_all=True)
     cols = {c["header"]: c for c in wl.loaded_columns}
-    assert cols["Fabrication"]["written"] == 1 and cols["Care Instructions"]["written"] == 1
+    assert cols["Fabrication"]["written"] == 1 and cols["Coverage"]["written"] == 1 and cols["Care Instructions"]["written"] == 1
     sc = _sc(session, "200809", "FVP")
     pv = session.execute(select(ProductValue).where(ProductValue.entity_id == sc.id, ProductValue.attribute_code == "fabric")).scalar_one()
     assert pv.value_ref == fabric.id
     st = session.get(ProductEntity, sc.parent_id)
     care = session.execute(select(ProductValue).where(ProductValue.entity_id == st.id, ProductValue.attribute_code == "care_instructions")).scalar_one()
-    assert care.value_text == "hand_wash_cold_dry_flat"
+    # care instructions are free text: they differ by brand and style
+    assert care.value_text == "Hand Wash Cold, Dry Flat, Do Not Iron"
+    cov = session.execute(select(ProductValue).where(ProductValue.entity_id == st.id, ProductValue.attribute_code == "coverage")).scalar_one()
+    assert cov.value_text == "moderate"
+
+
+def test_upload_fills_blank_blue_cherry_fields_and_blue_cherry_wins_later(session, ingested, meta, admin, viewer):
+    from pim.services.ingest import _Stats, _write_erp_attributes
+    from pim.services.metadata import load_metadata
+
+    def country(ent):
+        return session.execute(select(ProductValue).where(ProductValue.entity_id == ent.id,
+                                                          ProductValue.attribute_code == "erp_country_of_origin")).scalar_one_or_none()
+
+    fvp, ecb = _sc(session, "200809", "FVP"), _sc(session, "200809", "ECB")
+    erp_fvp = country(fvp)
+    assert erp_fvp is not None and erp_fvp.source_type == "erp"
+    if country(ecb) is not None:  # make Blue Cherry blank for 200809-ECB
+        session.delete(country(ecb))
+        session.flush()
+    content = _xlsx(["Style #", "Color Code", "Country of Origin"], [["200809", "FVP", "Narnia"], ["200809", "ECB", "Peru"]])
+    # someone without the import permission cannot fill Blue Cherry fields
+    assert _plan(preview_upload(session, meta, viewer, "a.xlsx", content))["Country of Origin"]["status"] == "erp"
+    wl = create_work_list(session, meta, admin, file_name="a.xlsx", content=content, approve_all=True)
+    col = wl.loaded_columns[0]
+    assert (col["written"], col["kept_erp"]) == (1, 1)
+    assert country(fvp).value_text == erp_fvp.value_text and country(fvp).value_text != "Narnia"
+    filled = country(ecb)
+    assert (filled.value_text, filled.source_type) == ("Peru", "import")
+    # the grid still treats the field as Blue Cherry's
+    from pim.services.values import set_value as sv
+    assert sv(session, meta, admin, ecb, meta.attributes["erp_country_of_origin"], "Chile").outcome == "rejected"
+    # a Blue Cherry load with the field still blank keeps the PIM's value; once Blue Cherry has one, it wins
+    m = load_metadata(session)
+    _write_erp_attributes(session, m, ecb, {"country_of_origin": ""}, _Stats(), None, utcnow())
+    assert country(ecb).value_text == "Peru"
+    _write_erp_attributes(session, m, ecb, {"country_of_origin": "Colombia"}, _Stats(), None, utcnow())
+    assert (country(ecb).value_text, country(ecb).source_type) == ("Colombia", "erp")
 
 
 def test_gap_analysis_against_the_setup_file(session, ingested, meta, admin):

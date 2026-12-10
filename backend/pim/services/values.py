@@ -310,7 +310,7 @@ def resolve_cells(session: Session, meta: Metadata, user: CurrentUser, entities:
 @dataclass
 class WriteOutcome:
     attribute_code: str
-    outcome: str  # approved | draft | rejected | unchanged
+    outcome: str  # approved | draft | rejected | unchanged | kept (an upload met a Blue Cherry value)
     message: str | None = None
 
 
@@ -326,10 +326,11 @@ def set_value(session: Session, meta: Metadata, user: CurrentUser | None, entity
               attr: AttributeDefinition, raw: Any, *, channel_code: str | None = None,
               source_type: str = "user", source_ref: str | None = None, change_set: ChangeSet | None = None,
               raw_value: str | None = None, ai_generated: bool = False, force: bool = False,
-              approval_state: str | None = None, confirmed: bool = False) -> WriteOutcome:
+              approval_state: str | None = None, confirmed: bool = False, fill_erp_blank: bool = False) -> WriteOutcome:
     """Write one value with provenance. `force=True` is for system sources (ERP ingest, restore). `confirmed=True`
     is for a person who confirmed, on the upload itself, that every value in their file is approved: edit rights
-    still apply, the DM-08 draft step does not."""
+    still apply, the DM-08 draft step does not. `fill_erp_blank=True` lets that upload fill a Blue Cherry field the
+    ERP left blank (see erp_fillable); a value Blue Cherry sent is kept, and a later Blue Cherry value replaces the fill."""
     channel = channel_code or ""
     code = attr.code
     # --- rules that do not depend on rights ------------------------------------------------------
@@ -340,12 +341,15 @@ def set_value(session: Session, meta: Metadata, user: CurrentUser | None, entity
     if channel and channel not in meta.channels:
         return WriteOutcome(code, "rejected", f"Unknown channel {channel}")
     group = meta.groups.get(attr.group_code)
+    erp_fill = False
     if not force:
         if attr.is_erp or (group and group.read_only):
-            return WriteOutcome(code, "rejected", f"{attr.label} is owned by the ERP and read-only in the PIM")
+            if not (fill_erp_blank and confirmed and user is not None and erp_fillable(meta, user, attr)):
+                return WriteOutcome(code, "rejected", f"{attr.label} is owned by the ERP and read-only in the PIM")
+            erp_fill = True
         if attr.status == "deprecated":
             return WriteOutcome(code, "rejected", f"{attr.label} is deprecated")
-        if user is None or not user.can_edit_group(attr.group_code):
+        if not erp_fill and (user is None or not user.can_edit_group(attr.group_code)):
             return WriteOutcome(code, "rejected", f"No edit rights on {group.label if group else attr.group_code}")
         if source_type == "ai":
             return WriteOutcome(code, "rejected", "AI output must land as a suggestion (P4)")
@@ -359,6 +363,9 @@ def set_value(session: Session, meta: Metadata, user: CurrentUser | None, entity
             and_(ProductValue.entity_id == entity.id, ProductValue.attribute_code == code, ProductValue.channel_code == channel)
         )
     ).scalar_one_or_none()
+
+    if erp_fill and existing is not None and existing.source_type == "erp" and not typed_from_row(existing).is_empty():
+        return WriteOutcome(code, "kept", "Blue Cherry already has a value; the PIM keeps it")
 
     # GOV-06: a default never overwrites a non-default value.
     if source_type == "default" and existing is not None and existing.source_type != "default":
@@ -412,6 +419,15 @@ def set_value(session: Session, meta: Metadata, user: CurrentUser | None, entity
         set_by=existing.set_by, change_set_id=existing.change_set_id, version=existing.version,
     ))
     return WriteOutcome(code, "approved")
+
+
+def erp_fillable(meta: Metadata, user: CurrentUser, attr: AttributeDefinition) -> bool:
+    """A Blue Cherry field an upload may fill where the ERP left it blank: the PIM is the source of truth, Blue Cherry
+    only seeds it. Cost stays restricted, and the uploader needs the import permission."""
+    group = meta.groups.get(attr.group_code)
+    if attr.cost_restricted or (group and group.code == "cost") or attr.status == "deprecated":
+        return False
+    return user.can("import")
 
 
 def clear_value(session: Session, meta: Metadata, user: CurrentUser, entity: ProductEntity,
