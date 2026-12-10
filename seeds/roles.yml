@@ -54,3 +54,4 @@ brand_scopes:
 # Initial user assignments (role_source=table). Edit in Admin > User roles.
 user_roles:
   - {email: dchristy@swimusa.com, role_code: pim_admin, brand_scopes: []}
+  - {email: david-admin@swimusa.com, role_code: pim_admin, brand_scopes: []}  # the owner's Databricks admin account
