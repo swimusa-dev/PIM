@@ -110,7 +110,8 @@ The nav now leads with one four-stage flow, built from the owner decisions of 20
 2. **Review every field.** The list opens in the product grid locked to those style-colors, at style-color level, with
    every attribute available in the column chooser and saved views. Grid edits keep the DM-08 approval step: an editor
    without approve rights on the group lands a draft for an approver (`PIM_AUTO_APPROVE_EDITS=true` skips that step
-   everywhere, off by default). In a work list a
+   everywhere, off by default). A product page lists every attribute group the person can view, the family's own
+   groups first, whatever family the product has or none, so any field can be edited there. In a work list a
    style-level field shown on a style-color row is edited through to the owning style, so one grid fills the whole file.
 3. **Pick a template, see the gaps.** Choosing an export template runs the gap analysis: per row and per column, every
    cell that export would leave blank, highlighted in the grid, with a "show only rows with gaps" switch. Channel

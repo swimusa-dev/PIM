@@ -77,10 +77,10 @@ export function AttributeForm({
   if (sections.length === 0) {
     return (
       <div className="empty">
-        <strong>{onlyMissing ? "Nothing is missing for this channel" : "No attribute groups apply"}</strong>
+        <strong>{onlyMissing ? "Nothing is missing for this channel" : "No attribute groups to show"}</strong>
         {onlyMissing
           ? "Every required attribute has a value. Turn off the toggle to see all attributes."
-          : "Assign a family to this product so its attribute groups apply."}
+          : "You have no view rights on any attribute group. Ask a PIM Admin for access."}
       </div>
     );
   }
