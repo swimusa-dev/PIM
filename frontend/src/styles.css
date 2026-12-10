@@ -2214,3 +2214,35 @@ table.data tr.protected-changed td {
 .template-map select {
   max-width: 360px;
 }
+
+/* ---------- Work list upload: column mapping step ---------- */
+.mapping-scroll {
+  max-height: 520px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+table.mapping th {
+  position: sticky;
+  top: 0;
+  background: var(--surface, #fff);
+  z-index: 1;
+}
+table.mapping td {
+  vertical-align: top;
+}
+table.mapping select {
+  max-width: 260px;
+}
+table.mapping td.sample {
+  max-width: 260px;
+  color: var(--text-muted);
+  word-break: break-word;
+}
+table.mapping tr.key-row td {
+  background: var(--teal-light);
+}
+.mapping-error {
+  color: var(--red);
+  margin-top: 2px;
+}

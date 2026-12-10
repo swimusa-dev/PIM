@@ -102,11 +102,17 @@ The nav now leads with one four-stage flow, built from the owner decisions of 20
 
 1. **Upload and match.** On **Work a list** (`/work`) the user uploads a CSV or Excel file of style numbers, style-colors,
    SKUs or UPCs the ERP already knows, or pastes them. Every line resolves to style-colors: a style brings every color, a
-   SKU or UPC rolls up to its style-color. Lines that match nothing are listed with the reason. Any other column whose
-   header matches a PIM field (by setup file alias, attribute label or code) is loaded as an approved value as part of
-   the upload, with provenance `import` and a change set, so it can be rolled back. Before the upload runs, the
-   uploader ticks a confirmation that every value in the file is approved; a file with value columns is refused
-   without it, and a file of identifiers alone needs no confirmation.
+   SKU or UPC rolls up to its style-color. Lines that match nothing are listed with the reason. Choosing a file opens a
+   **mapping step** (`POST /api/worklists/preview`, nothing written): every other column is matched to a PIM field (the
+   person's saved pick for that header first, then setup file alias, attribute label or code), and every value is
+   checked the way the load will check it. Options match by code or label; Fabric and Print columns match a reference
+   record by code or label. Columns the PIM never loads from a file are said so with the reason: Blue Cherry owns it,
+   the PIM works it out (Category, Size Range), or it lives on a Fabric or Print record (Sustainability, Secondary
+   Description). The person confirms each match or picks another field or "Don't load"; their picks are sent as
+   `column_map` and remembered per person and header (`column_map_choice`). Loaded columns land as approved values with
+   provenance `import` and a change set, so they can be rolled back. Before the upload runs, the uploader ticks a
+   confirmation that every value in the file is approved; a file with value columns is refused without it, and a file of
+   identifiers alone needs no confirmation.
 2. **Review every field.** The list opens in the product grid locked to those style-colors, at style-color level, with
    every attribute available in the column chooser and saved views. Grid edits keep the DM-08 approval step: an editor
    without approve rights on the group lands a draft for an approver (`PIM_AUTO_APPROVE_EDITS=true` skips that step

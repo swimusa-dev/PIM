@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, Index, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from pim.db.session import Base
@@ -52,3 +52,15 @@ class ExportTemplate(Base, IdMixin, TimestampMixin):
 
     def touch(self) -> None:
         self.last_used_at = utcnow()
+
+
+class ColumnMapChoice(Base, IdMixin):
+    """A person's own answer to "which PIM field does this file column load into", remembered for their next upload.
+    An empty attribute_code means they chose not to load the column."""
+
+    __tablename__ = "column_map_choice"
+    __table_args__ = (UniqueConstraint("email", "header_key", name="uq_column_map_choice"),)
+    email: Mapped[str] = mapped_column(String(200), nullable=False)
+    header_key: Mapped[str] = mapped_column(String(300), nullable=False)  # normalize_header() of the file column
+    attribute_code: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

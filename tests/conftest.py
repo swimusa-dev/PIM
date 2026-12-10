@@ -33,7 +33,7 @@ from pim.services.metadata import invalidate, load_metadata  # noqa: E402
 FIXTURES = Path(__file__).parent / "fixtures"
 
 MUTABLE_TABLES = [
-    "work_list", "export_template",
+    "work_list", "export_template", "column_map_choice",
     "import_conflict", "import_row", "import_batch", "mapping_template", "worksheet_export", "bulk_action", "rule_run", "rule",
     "comment", "notification", "user_setting", "product_relationship",
     "ai_output", "ai_run", "ai_eval_run", "ai_eval_case", "quality_snapshot",

@@ -17,12 +17,12 @@ from sqlalchemy.orm import Session
 from pim.auth.identity import CurrentUser
 from pim.export.setup_file import column_for_header, normalize_header
 from pim.imports.parsers import ParsedFile, parse_upload
-from pim.models import IdentifierAlias, ProductEntity, WorkList
+from pim.models import ColumnMapChoice, IdentifierAlias, ProductEntity, ReferenceEntity, WorkList
 from pim.models._common import utcnow
 from pim.normalization.core import normalize_identifier
 from pim.services.metadata import Metadata
 from pim.services.readiness import refresh_snapshots
-from pim.services.values import new_change_set, set_value
+from pim.services.values import ValueError_, coerce, new_change_set, set_value
 
 STYLE_HEADERS = {"style", "style #", "style#", "style number", "style no", "style no.", "style_number", "stylenumber", "style code"}
 COLOR_HEADERS = {"color code", "color_code", "colorcode", "colour code", "color cd", "clr code"}
@@ -254,36 +254,220 @@ def resolve_rows(session: Session, user: CurrentUser, parsed: ParsedFile, keys: 
 # ---------------------------------------------------------------------------------------------------
 # Loading the other columns of the upload as PIM values
 # ---------------------------------------------------------------------------------------------------
-def map_value_columns(meta: Metadata, headers: list[str], skip: set[str]) -> tuple[dict[str, str], list[str]]:
-    """Header -> attribute code for the columns of the upload that are not keys. Unknown headers are reported."""
+def _attribute_names(meta: Metadata) -> dict[str, str]:
     names: dict[str, str] = {}
     for attr in meta.attributes.values():
         if attr.status == "deprecated" or attr.level not in ("style", "style_color", "sku"):
             continue
         for name in (attr.label, attr.code, attr.code.replace("_", " ")):
             names.setdefault(normalize_header(name), attr.code)
-    mapping: dict[str, str] = {}
-    skipped: list[str] = []
-    for h in headers:
-        if h in skip:
-            continue
-        n = normalize_header(h)
-        code: str | None = None
-        col = column_for_header(h)
-        if col is not None:
-            code = col.attribute_code
-            # a setup file column that reads a reference record (Fabrication -> fabric name) cannot take typed text
-            if code and any(s.startswith("ref:") for s in col.sources) and not any(s == f"attr:{code}" for s in col.sources):
-                code = None
+    return names
+
+
+def _auto_code(meta: Metadata, header: str, names: dict[str, str]) -> str | None:
+    """The PIM field a header most likely means: a setup file column or alias first, then an attribute label or code."""
+    col = column_for_header(header)
+    if col is not None:
+        for src in col.sources:  # the first live attribute the setup file column reads (Fit Details -> bullet points)
+            code = src[5:] if src.startswith("attr:") else None
+            if code and code in meta.attributes and meta.attributes[code].status != "deprecated":
+                return code
+        if any(src.startswith(("ref:", "size_range", "image", "family_category")) for src in col.sources):
+            return None  # a field on a Fabric or Print record, or one the PIM works out: never loaded from a cell
+    n = normalize_header(header)
+    code = names.get(n) or (n.replace(" ", "_") if n.replace(" ", "_") in meta.attributes else None)
+    return code if code in meta.attributes and meta.attributes[code].status != "deprecated" else None
+
+
+def _norm(value: object) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(value).lower())
+
+
+class UploadValues:
+    """Turns a cell as a person typed it into what set_value takes: an option matched by its code or label, a Fabric or
+    Print matched by its record's code or name. Anything that does not match raises with a message for that cell."""
+
+    def __init__(self, session: Session, meta: Metadata) -> None:
+        self.session, self.meta = session, meta
+        self._options: dict[str, dict[str, str]] = {}
+        self._refs: dict[str, dict[str, str]] = {}
+
+    def _option_index(self, list_code: str | None) -> dict[str, str]:
+        key = list_code or ""
+        if key not in self._options:
+            lst = self.meta.option_lists.get(key)
+            idx: dict[str, str] = {}
+            for v in (lst.values if lst else []):
+                idx.setdefault(_norm(v.code), v.code)
+                idx.setdefault(_norm(v.label), v.code)
+            self._options[key] = idx
+        return self._options[key]
+
+    def _ref_index(self, type_code: str) -> dict[str, str]:
+        if type_code not in self._refs:
+            idx: dict[str, str] = {}
+            for r in self.session.execute(select(ReferenceEntity).where(ReferenceEntity.type_code == type_code)).scalars():
+                idx.setdefault(_norm(r.code), r.id)
+                idx.setdefault(_norm(r.label), r.id)
+            self._refs[type_code] = idx
+        return self._refs[type_code]
+
+    def _option(self, attr, raw: str) -> str:  # noqa: ANN001
+        idx = self._option_index(attr.option_list_code)
+        if not idx:
+            return raw
+        code = idx.get(_norm(raw))
         if code is None:
-            code = names.get(n) or (n.replace(" ", "_") if n.replace(" ", "_") in meta.attributes else None)
-        if code is None or code not in meta.attributes or code in mapping.values() \
-                or meta.attributes[code].data_type == "reference_entity":
-            # a reference (Fabric, Print) is picked from its record, never typed as text
-            skipped.append(h)
+            raise ValueError_(f"'{raw}' is not one of the {attr.label} options")
+        return code
+
+    def resolve(self, attr, raw: str):  # noqa: ANN001, ANN201
+        if attr.data_type == "single_select":
+            return self._option(attr, raw)
+        if attr.data_type == "multi_select":
+            return [self._option(attr, p.strip()) for p in re.split(r"[,;|\n]", raw) if p.strip()]
+        if attr.data_type == "reference_entity" and attr.reference_type_code:
+            ref = self._ref_index(attr.reference_type_code).get(_norm(raw))
+            if ref is None:
+                rt = self.meta.reference_types.get(attr.reference_type_code)
+                raise ValueError_(f"No {rt.label if rt else attr.reference_type_code} record named '{raw}'. Add it under Reference data")
+            return ref
+        return raw
+
+    def check(self, attr, raw: str) -> str | None:  # noqa: ANN001
+        try:
+            coerce(self.meta, attr, self.resolve(attr, raw))
+        except ValueError_ as exc:
+            return str(exc)
+        return None
+
+
+_DERIVED = {
+    "size_range": "From the style-color's sizes",
+    "image": "From the confirmed main image in Air",
+    "family_category": "From the product family",
+}
+
+
+def loadable_attributes(meta: Metadata, user: CurrentUser) -> list[dict]:
+    """The fields a person can pick for a file column: editable, not owned by the ERP, at style or style-color level."""
+    out = []
+    for a in meta.attributes.values():
+        g = meta.groups.get(a.group_code)
+        if a.status == "deprecated" or a.level not in ("style", "style_color") or a.is_erp or (g and g.read_only):
             continue
-        mapping[h] = code
-    return mapping, skipped
+        if not user.can_edit_group(a.group_code):
+            continue
+        out.append({"code": a.code, "label": a.label, "group": g.label if g else a.group_code, "level": a.level,
+                    "data_type": a.data_type, "_order": (g.sort_order if g else 999, a.sort_order, a.code)})
+    out.sort(key=lambda x: x.pop("_order"))
+    return out
+
+
+def saved_choices(session: Session, user: CurrentUser) -> dict[str, str]:
+    rows = session.execute(select(ColumnMapChoice).where(ColumnMapChoice.email == user.email.lower())).scalars()
+    return {r.header_key: r.attribute_code for r in rows}
+
+
+def save_choices(session: Session, user: CurrentUser, column_map: dict[str, str]) -> None:
+    """Remember the person's own picks so the next file with the same headers maps the same way."""
+    existing = {r.header_key: r for r in session.execute(
+        select(ColumnMapChoice).where(ColumnMapChoice.email == user.email.lower())).scalars()}
+    for header, code in column_map.items():
+        key = normalize_header(header)
+        if not key:
+            continue
+        row = existing.get(key)
+        if row is None:
+            session.add(ColumnMapChoice(email=user.email.lower(), header_key=key, attribute_code=code or ""))
+        else:
+            row.attribute_code = code or ""
+
+
+def plan_columns(session: Session, meta: Metadata, user: CurrentUser, parsed: ParsedFile, keys: KeyColumns,
+                 column_map: dict[str, str] | None = None) -> list[dict]:
+    """What the upload will do with every column of the file, and why. `column_map` holds the person's own picks for
+    this upload (header -> attribute code, "" to leave a column out); their saved picks come next, then the automatic
+    match. Every value a loadable column holds is checked the way the load will check it."""
+    names = _attribute_names(meta)
+    saved = saved_choices(session, user)
+    values = UploadValues(session, meta)
+    key_names = keys.names()
+    used: set[str] = set()
+    out: list[dict] = []
+    for col in parsed.columns:
+        h = col.name
+        cells = [(r.get(h) or "").strip() for r in parsed.rows]
+        filled = [c for c in cells if c]
+        plan = {"header": h, "group": col.group, "samples": list(dict.fromkeys(filled))[:3], "filled": len(filled),
+                "rows": len(cells), "status": "unmapped", "attribute_code": None, "attribute_label": None,
+                "matched_by": None, "reason": None, "ok": 0, "invalid": 0, "invalid_samples": []}
+        out.append(plan)
+        if h in key_names:
+            plan.update(status="key", reason="Identifies the product")
+            continue
+        key = normalize_header(h)
+        if column_map is not None and h in column_map:
+            code, how = (column_map[h] or None), "you"
+        elif key in saved:
+            code, how = (saved[key] or None), "saved"
+        else:
+            code, how = _auto_code(meta, h, names), "auto"
+        plan["matched_by"] = how if code or how != "auto" else None
+        if code is None:
+            if how != "auto":
+                plan.update(status="skipped", reason="Left out: you chose not to load this column")
+                continue
+            if not filled:
+                plan.update(status="empty", reason="Blank in every row")
+                continue
+            sc = column_for_header(h)
+            derived = next((_DERIVED[x] for x in (sc.sources if sc else ()) if x in _DERIVED), None)
+            ref = next((x for x in (sc.sources if sc else ()) if x.startswith("ref:")), None)
+            if derived:
+                plan.update(status="derived", reason=derived)
+            elif ref:
+                attr_code, inner = ref[4:].split(".", 1)
+                a = meta.attributes.get(attr_code)
+                ia = meta.attributes.get(inner)
+                plan.update(status="reference_record",
+                            reason=f"Lives on the {a.label if a else attr_code} record ({ia.label if ia else inner}). "
+                                   "Edit it once on that record under Reference data")
+            else:
+                plan.update(status="unmapped", reason="No PIM field matches this header. Pick one, or leave it out")
+            continue
+        attr = meta.attributes.get(code)
+        if attr is None or attr.status == "deprecated":
+            plan.update(status="unmapped", reason=f"The field {code} no longer exists. Pick another")
+            continue
+        plan.update(attribute_code=code, attribute_label=attr.label)
+        group = meta.groups.get(attr.group_code)
+        if code in used:
+            plan.update(status="duplicate", reason=f"Another column already loads {attr.label}")
+            continue
+        if attr.is_erp or (group and group.read_only):
+            plan.update(status="erp", reason="The PIM keeps the Blue Cherry value, so this column is not loaded")
+            continue
+        if attr.level not in ("style", "style_color"):
+            plan.update(status="sku", reason="Size-level field: load it from a file with a SKU or UPC on each row")
+            continue
+        if not user.can_edit_group(attr.group_code):
+            plan.update(status="no_rights", reason=f"You have no edit rights on {group.label if group else attr.group_code}")
+            continue
+        used.add(code)
+        plan["status"] = "load" if filled else "empty"
+        if not filled:
+            plan["reason"] = "Blank in every row"
+        errors: dict[str, str | None] = {}
+        for c in filled:
+            if c not in errors:
+                errors[c] = values.check(attr, c)
+            if errors[c] is None:
+                plan["ok"] += 1
+            else:
+                plan["invalid"] += 1
+        plan["invalid_samples"] = [{"value": v[:120], "error": e} for v, e in errors.items() if e][:3]
+    return out
 
 
 def load_values(session: Session, meta: Metadata, user: CurrentUser, parsed: ParsedFile, resolutions: list[Resolution],
@@ -292,6 +476,7 @@ def load_values(session: Session, meta: Metadata, user: CurrentUser, parsed: Par
     if not mapping:
         return [], 0, None
     cs = new_change_set(session, "import", user.email, description, source_ref=source_ref)
+    values = UploadValues(session, meta)
     counts = {h: {"header": h, "attribute_code": code, "written": 0, "unchanged": 0, "rejected": 0, "reasons": []} for h, code in mapping.items()}
     first_row_note = "style-level field: the first row of each style sets it; later rows of that style with a different value were ignored"
     rows_by_line = {i: r for i, r in enumerate(parsed.rows[:MAX_LINES], start=parsed.data_start_row)}
@@ -334,8 +519,17 @@ def load_values(session: Session, meta: Metadata, user: CurrentUser, parsed: Par
                 if "size-level attribute; load it with a SKU import" not in c["reasons"]:
                     c["reasons"].append("size-level attribute; load it with a SKU import")
                 continue
+            if not targets:
+                continue
+            try:
+                typed = values.resolve(attr, raw)
+            except ValueError_ as exc:
+                c["rejected"] += len(targets)
+                if str(exc) not in c["reasons"] and len(c["reasons"]) < 5:
+                    c["reasons"].append(str(exc))
+                continue
             for t in targets:
-                out = set_value(session, meta, user, t, attr, raw, source_type="import", source_ref=source_ref, change_set=cs,
+                out = set_value(session, meta, user, t, attr, typed, source_type="import", source_ref=source_ref, change_set=cs,
                                 approval_state="approved", confirmed=True)
                 if out.outcome == "approved":
                     c["written"] += 1
@@ -365,24 +559,44 @@ CONFIRM_MESSAGE = ("The file has columns that would load into the PIM as approve
                    "the file is approved, or remove those columns and upload the identifiers alone")
 
 
+def read_upload(file_name: str, content: bytes) -> tuple[ParsedFile, KeyColumns]:
+    try:
+        parsed_all = parse_upload(file_name, content)
+    except ValueError as exc:
+        raise WorkListError(str(exc)) from exc
+    parsed = next((p for p in parsed_all if p.rows), parsed_all[0] if parsed_all else None)
+    if parsed is None:
+        raise WorkListError("The file has no rows")
+    keys = detect_key_columns([c.name for c in parsed.columns])
+    if not keys.any:
+        raise WorkListError("Could not find an identifier column: the file needs a Style #, Style-Color, SKU or UPC column")
+    return parsed, keys
+
+
+def preview_upload(session: Session, meta: Metadata, user: CurrentUser, file_name: str, content: bytes,
+                   column_map: dict[str, str] | None = None) -> dict:
+    """The mapping step: what each column of the file would load, checked value by value, before anything is written."""
+    parsed, keys = read_upload(file_name, content)
+    columns = plan_columns(session, meta, user, parsed, keys, column_map)
+    return {"file_name": file_name, "sheet": parsed.sheet, "header_row": parsed.header_row, "rows": len(parsed.rows),
+            "keys": {k: v for k, v in (("style", keys.style), ("color", keys.color), ("style_color", keys.style_color),
+                                       ("sku", keys.sku), ("upc", keys.upc)) if v},
+            "columns": columns, "choices": loadable_attributes(meta, user),
+            "needs_confirmation": any(c["status"] == "load" for c in columns)}
+
+
 def create_work_list(session: Session, meta: Metadata, user: CurrentUser, *, name: str | None = None,
                      file_name: str | None = None, content: bytes | None = None, text: str | None = None,
-                     approve_all: bool = False) -> WorkList:
+                     approve_all: bool = False, column_map: dict[str, str] | None = None) -> WorkList:
     """`approve_all` is the uploader's confirmation that every value column in the file lands approved. Without it a
-    file that carries value columns is refused before anything is written."""
+    file that carries value columns is refused before anything is written. `column_map` holds the person's picks from
+    the mapping step (header -> attribute code, "" to leave a column out); they are remembered for the next upload."""
+    plans: list[dict] | None = None
     if content is not None and file_name:
-        try:
-            parsed_all = parse_upload(file_name, content)
-        except ValueError as exc:
-            raise WorkListError(str(exc)) from exc
-        parsed = next((p for p in parsed_all if p.rows), parsed_all[0] if parsed_all else None)
-        if parsed is None:
-            raise WorkListError("The file has no rows")
+        parsed, keys = read_upload(file_name, content)
         headers = [c.name for c in parsed.columns]
-        keys = detect_key_columns(headers)
-        if not keys.any:
-            raise WorkListError("Could not find an identifier column: the file needs a Style #, Style-Color, SKU or UPC column")
-        if not approve_all and map_value_columns(meta, headers, keys.names())[0]:
+        plans = plan_columns(session, meta, user, parsed, keys, column_map)
+        if not approve_all and any(p["status"] == "load" for p in plans):
             raise WorkListError(CONFIRM_MESSAGE)
     elif text and text.strip():
         parsed = parse_lines(text)
@@ -407,7 +621,14 @@ def create_work_list(session: Session, meta: Metadata, user: CurrentUser, *, nam
                   key_kinds=sorted({r.kind for r in resolutions if r.entities}))
     session.add(wl)
     session.flush()
-    mapping, skipped = map_value_columns(meta, headers, keys.names())
+    if plans is None:
+        mapping, skipped = {}, []
+    else:
+        mapping = {p["header"]: p["attribute_code"] for p in plans if p["status"] == "load"}
+        skipped = [p["header"] for p in plans if p["status"] not in ("key", "load", "empty")]
+        if column_map:
+            valid = {h: c for h, c in column_map.items() if h in headers and (not c or c in meta.attributes)}
+            save_choices(session, user, valid)
     loaded, total, cs_id = load_values(session, meta, user, parsed, resolutions, mapping, f"worklist:{wl.id}",
                                        f"Work list upload {file_name or 'pasted list'}")
     wl.loaded_columns, wl.skipped_columns, wl.values_written, wl.change_set_id = loaded, skipped, total, cs_id
@@ -459,5 +680,5 @@ def remove_entities(wl: WorkList, entity_ids: list[str]) -> WorkList:
 
 __all__: list[str] = [
     "KeyColumns", "Resolution", "WorkListError", "add_identifiers", "create_work_list", "detect_key_columns",
-    "entities_of", "map_value_columns", "remove_entities", "resolve_rows", "work_list_dict",
+    "entities_of", "plan_columns", "preview_upload", "remove_entities", "resolve_rows", "work_list_dict",
 ]

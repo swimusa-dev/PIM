@@ -2,11 +2,12 @@
 // UPCs the ERP already knows (or paste them), and pick up lists already started.
 
 import { useState, type DragEvent } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { useMe } from "../api/hooks";
 import type { WorkList } from "../api/types";
+import { ColumnMapping } from "../components/ColumnMapping";
 import { Confirm, Empty, ErrorBox, Spinner, useToast } from "../components/Common";
 import { formatDate } from "../lib/format";
 
@@ -23,9 +24,20 @@ export function WorkListsPage() {
   const [drag, setDrag] = useState(false);
   const [approveAll, setApproveAll] = useState(false);
   const [toDelete, setToDelete] = useState<WorkList | null>(null);
+  // the person's own picks in the mapping step: file column -> PIM field, "" to leave a column out
+  const [columnMap, setColumnMap] = useState<Record<string, string>>({});
+
+  const preview = useQuery({
+    queryKey: ["worklist-preview", file?.name, file?.size, file?.lastModified, columnMap],
+    queryFn: () => api.worklists.preview(file as File, columnMap),
+    enabled: !!file,
+    placeholderData: keepPreviousData,
+    retry: false,
+    staleTime: Infinity,
+  });
 
   const create = useMutation({
-    mutationFn: () => api.worklists.create({ file, text: file ? undefined : text, name, approveAll: !!file && approveAll }),
+    mutationFn: () => api.worklists.create({ file, text: file ? undefined : text, name, approveAll: !!file && approveAll, columnMap }),
     onSuccess: (wl) => {
       void qc.invalidateQueries({ queryKey: ["worklists"] });
       toast(`${wl.matched} style-color${wl.matched === 1 ? "" : "s"} matched`, wl.matched ? "ok" : "warn");
@@ -46,9 +58,15 @@ export function WorkListsPage() {
     const f = e.dataTransfer.files?.[0];
     if (f) chooseFile(f);
   };
-  const canStart = file ? approveAll : text.trim().length > 0;
+  const needsConfirmation = !!preview.data?.needs_confirmation;
+  const canStart = file ? !!preview.data && !preview.isFetching && (!needsConfirmation || approveAll) : text.trim().length > 0;
   const chooseFile = (f: File | null) => {
     setFile(f);
+    setApproveAll(false);
+    setColumnMap({});
+  };
+  const pickField = (header: string, code: string) => {
+    setColumnMap((m) => ({ ...m, [header]: code }));
     setApproveAll(false);
   };
 
@@ -68,9 +86,9 @@ export function WorkListsPage() {
           </div>
           <div className="panel-body stack gap12">
             <p className="small muted">
-              A CSV or Excel file with a Style #, Style-Color, SKU or UPC column. Any other column whose header matches a PIM field
-              (Product name, Key Words, Care instructions...) is loaded into the PIM as you upload. Those values land as approved,
-              so the file is the place to get them right. Edits made later in the grid go through the usual approval step.
+              A CSV or Excel file with a Style #, Style-Color, SKU or UPC column. The PIM matches every other column to a PIM field
+              and shows you the match before anything loads, so you can confirm it or pick another field. Loaded values land as
+              approved, so the file is the place to get them right. Edits made later in the grid go through the usual approval step.
             </p>
             <div
               className={`dropzone${drag ? " active" : ""}`}
@@ -94,16 +112,6 @@ export function WorkListsPage() {
                 </div>
               )}
             </div>
-            {file && (
-              <label className="small" style={{ display: "flex", flexWrap: "nowrap", alignItems: "flex-start", gap: 8, cursor: "pointer" }}>
-                <input type="checkbox" checked={approveAll} onChange={(e) => setApproveAll(e.target.checked)} style={{ marginTop: 3 }} />
-                <span>
-                  I confirm that every value in <strong>{file.name}</strong> is approved. Each column that matches a PIM field is loaded as
-                  approved data and replaces what the PIM holds for those style-colors, with no approval step. The upload is recorded as a
-                  change set that an admin can roll back.
-                </span>
-              </label>
-            )}
           </div>
         </div>
         <div className="panel">
@@ -124,6 +132,31 @@ export function WorkListsPage() {
           </div>
         </div>
       </div>
+
+      {file && (
+        <div className="panel">
+          <div className="panel-header">
+            <h3>Check the columns of {file.name}</h3>
+          </div>
+          <div className="panel-body stack gap12">
+            {preview.isLoading && <Spinner label="Reading the file and matching its columns" />}
+            {preview.isError && <ErrorBox error={preview.error} title="Could not read the file" />}
+            {preview.data && (
+              <ColumnMapping preview={preview.data} columnMap={columnMap} onChange={pickField} busy={preview.isFetching} />
+            )}
+            {needsConfirmation && (
+              <label className="small" style={{ display: "flex", flexWrap: "nowrap", alignItems: "flex-start", gap: 8, cursor: "pointer" }}>
+                <input type="checkbox" checked={approveAll} onChange={(e) => setApproveAll(e.target.checked)} style={{ marginTop: 3 }} />
+                <span>
+                  I confirm that every value in <strong>{file.name}</strong> is approved. Each column marked to load is loaded as approved
+                  data and replaces what the PIM holds for those style-colors, with no approval step. Rejected values are left out. The
+                  upload is recorded as a change set that an admin can roll back.
+                </span>
+              </label>
+            )}
+          </div>
+        </div>
+      )}
 
       <div className="panel">
         <div className="panel-body row" style={{ justifyContent: "space-between" }}>

@@ -1904,6 +1904,54 @@ export interface WorkList {
   last_exported_at: string | null;
 }
 
+export type UploadColumnStatus =
+  | "key"
+  | "load"
+  | "empty"
+  | "skipped"
+  | "derived"
+  | "reference_record"
+  | "unmapped"
+  | "duplicate"
+  | "erp"
+  | "sku"
+  | "no_rights";
+
+export interface UploadColumnPlan {
+  header: string;
+  group: string | null;
+  samples: string[];
+  filled: number;
+  rows: number;
+  status: UploadColumnStatus;
+  attribute_code: string | null;
+  attribute_label: string | null;
+  matched_by: "you" | "saved" | "auto" | null;
+  reason: string | null;
+  ok: number;
+  invalid: number;
+  invalid_samples: { value: string; error: string }[];
+}
+
+export interface UploadFieldChoice {
+  code: string;
+  label: string;
+  group: string;
+  level: string;
+  data_type: string;
+}
+
+export interface UploadPreview {
+  file_name: string;
+  sheet: string | null;
+  header_row: number;
+  rows: number;
+  keys: Record<string, string>;
+  columns: UploadColumnPlan[];
+  choices: UploadFieldChoice[];
+  needs_confirmation: boolean;
+}
+
 export type ExportTemplateKind = "setup_file" | "channel" | "saved";
 
 export interface ExportTemplateColumn {

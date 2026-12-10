@@ -113,7 +113,7 @@ COLUMNS: tuple[Column, ...] = (
     Column("Production", "Content", ("attr:erp_style_content",), width=28),
     Column("Production", "Care Instructions", ("attr:care_instructions", "ref:fabric.fabric_care"), width=36),
     Column("Production", "Country of Origin", ("attr:erp_country_of_origin",), width=10),
-    Column("Production", "HTS Number", ("attr:hts_number",), width=14),
+    Column("Production", "HTS Number", ("attr:hts_number",), aliases=("hs number", "hs code", "hts", "hts code", "hts #"), width=14),
     Column("Production", "Weight", ("attr:weight",), width=9),
     Column("Design & Tech", "Fit Scale #", ("attr:fit_scale",), width=9),
     Column("Design & Tech", "Inseam", ("attr:inseam",), width=9),

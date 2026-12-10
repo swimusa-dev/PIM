@@ -9,7 +9,16 @@ from openpyxl import Workbook, load_workbook
 from sqlalchemy import select
 
 from pim.config import get_settings
-from pim.models import ExportTemplate, ProductEntity, ProductValue, UserRole, ValueDraft, WorkList
+from pim.models import (
+    ColumnMapChoice,
+    ExportTemplate,
+    ProductEntity,
+    ProductValue,
+    ReferenceEntity,
+    UserRole,
+    ValueDraft,
+    WorkList,
+)
 from pim.services.export_templates import (
     gap_analysis,
     get_template,
@@ -18,7 +27,7 @@ from pim.services.export_templates import (
     suggest_columns,
 )
 from pim.services.values import set_value
-from pim.services.worklists import KeyColumns, create_work_list, detect_key_columns, map_value_columns
+from pim.services.worklists import KeyColumns, create_work_list, detect_key_columns, preview_upload
 
 ADMIN = {"X-Forwarded-Email": "admin@swimusa.com", "X-Forwarded-User": "u1"}
 
@@ -92,10 +101,9 @@ def test_upload_loads_extra_columns_as_approved_values(session, ingested, meta, 
     # style-level: written once per style (200809, 300100), not once per color
     assert cols["Product name"]["written"] == 2
     assert cols["Customer-facing color name"]["written"] == 2
-    # the ERP owns country of origin: rejected with the reason, nothing written
-    assert cols["Country Of Origin"]["written"] == 0 and cols["Country Of Origin"]["rejected"] == 1
-    assert "read-only" in cols["Country Of Origin"]["reasons"][0]
-    assert wl.skipped_columns == ["Mystery"]
+    # the ERP owns country of origin: the column is never loaded
+    assert "Country Of Origin" not in cols
+    assert wl.skipped_columns == ["Country Of Origin", "Mystery"]
     assert wl.values_written == 4 and wl.change_set_id
     fvp = _sc(session, "200809", "FVP")
     pv = session.execute(select(ProductValue).where(ProductValue.entity_id == fvp.id, ProductValue.attribute_code == "customer_color_name")).scalar_one()
@@ -119,11 +127,81 @@ def test_grid_edits_still_draft_when_auto_approval_is_off(session, ingested, met
     assert set_value(session, meta, merch, sc, meta.attributes["customer_color_name"], "Festival Pink").outcome == "draft"
 
 
-def test_value_column_mapping_prefers_setup_file_aliases_then_attribute_names(meta):
-    mapping, skipped = map_value_columns(meta, ["Style #", "Key Words", "product_description", "Weight", "Fabrication", "Nope"], {"Style #"})
-    assert mapping == {"Key Words": "seo_keywords", "product_description": "product_description", "Weight": "weight"}
-    # Fabrication is the Fabric reference; typed text cannot be loaded into a reference
-    assert skipped == ["Fabrication", "Nope"]
+def _plan(preview):
+    return {c["header"]: c for c in preview["columns"]}
+
+
+def test_mapping_step_explains_every_column(session, ingested, meta, admin):
+    content = _xlsx(["Style #", "Color Code", "Key Words", "Weight", "HS Number", "Fit Details", "Category", "Size Range",
+                     "Sustainability", "Fabrication", "Care Instructions", "Delivery Date", "Inseam", "Nope"],
+                    [["200809", "FVP", "bralette", "4 oz", "6112.41", "Adjustable straps", "Tops", "XS-XL", "Recycled",
+                      "Eco Rib", "Hand wash cold. Dry flat.", "2027-01-30", "", "x"],
+                     ["200809", "ECB", "bralette", "4 oz", "6112.41", "Adjustable straps", "Tops", "XS-XL", "Recycled",
+                      "Unknown Fabric", "Hand Wash Cold, Do Not Iron", "2027-01-30", "", "y"]])
+    session.add(ReferenceEntity(type_code="fabric", code="ecorib", label="EcoRib"))
+    session.flush()
+    p = preview_upload(session, meta, admin, "va.xlsx", content)
+    cols = _plan(p)
+    assert p["rows"] == 2 and p["keys"] == {"style": "Style #", "color": "Color Code"} and p["needs_confirmation"]
+    assert cols["Style #"]["status"] == "key"
+    assert (cols["Key Words"]["status"], cols["Key Words"]["attribute_code"], cols["Key Words"]["matched_by"]) == ("load", "seo_keywords", "auto")
+    assert cols["HS Number"]["attribute_code"] == "hts_number"
+    # the legacy combined field is retired: the setup file column falls through to bullet points
+    assert cols["Fit Details"]["attribute_code"] == "bullet_points"
+    assert cols["Category"]["status"] == "derived" and cols["Size Range"]["status"] == "derived"
+    assert cols["Sustainability"]["status"] == "reference_record" and "Fabric" in cols["Sustainability"]["reason"]
+    assert cols["Delivery Date"]["status"] == "erp"
+    assert cols["Inseam"]["status"] == "empty"
+    assert cols["Nope"]["status"] == "unmapped"
+    # Fabric records match by label, ignoring case and spacing; an unknown one is named
+    fab = cols["Fabrication"]
+    assert (fab["attribute_code"], fab["ok"], fab["invalid"]) == ("fabric", 1, 1)
+    assert "No Fabric record named 'Unknown Fabric'" in fab["invalid_samples"][0]["error"]
+    # options match by label as well as code
+    care = cols["Care Instructions"]
+    assert (care["ok"], care["invalid"]) == (1, 1)
+    assert any(c["code"] == "care_instructions" for c in p["choices"])
+    assert not any(c["code"] in ("fit_details", "erp_delivery_date") for c in p["choices"])
+
+
+def test_mapping_choices_override_and_are_remembered(session, ingested, meta, admin):
+    content = _xlsx(["Style #", "Color Code", "Vendor Story", "Weight"], [["200809", "FVP", "Soft rib knit", "4 oz"]])
+    p = _plan(preview_upload(session, meta, admin, "a.xlsx", content))
+    assert p["Vendor Story"]["status"] == "unmapped" and p["Weight"]["status"] == "load"
+    # the person picks a field for one column and leaves another out
+    picks = {"Vendor Story": "product_description", "Weight": ""}
+    p = _plan(preview_upload(session, meta, admin, "a.xlsx", content, picks))
+    assert (p["Vendor Story"]["status"], p["Vendor Story"]["matched_by"]) == ("load", "you")
+    assert p["Weight"]["status"] == "skipped"
+    wl = create_work_list(session, meta, admin, file_name="a.xlsx", content=content, approve_all=True, column_map=picks)
+    assert [c["attribute_code"] for c in wl.loaded_columns] == ["product_description"]
+    assert wl.skipped_columns == ["Weight"]
+    assert session.execute(select(ColumnMapChoice)).scalars().all()
+    # the next file with the same headers maps the same way, without asking again
+    p = _plan(preview_upload(session, meta, admin, "b.xlsx", content))
+    assert (p["Vendor Story"]["attribute_code"], p["Vendor Story"]["matched_by"]) == ("product_description", "saved")
+    assert (p["Weight"]["status"], p["Weight"]["matched_by"]) == ("skipped", "saved")
+    sc = _sc(session, "200809", "FVP")
+    st = session.get(ProductEntity, sc.parent_id)
+    pv = session.execute(select(ProductValue).where(ProductValue.entity_id == st.id, ProductValue.attribute_code == "product_description")).scalar_one()
+    assert pv.value_text == "Soft rib knit" and pv.approval_state == "approved"
+
+
+def test_upload_loads_fabric_and_option_labels(session, ingested, meta, admin):
+    fabric = ReferenceEntity(type_code="fabric", code="ecolux", label="EcoLux™ BT")
+    session.add(fabric)
+    session.flush()
+    content = _xlsx(["Style #", "Color Code", "Fabrication", "Care Instructions"],
+                    [["200809", "FVP", " ecolux™ bt", "hand wash cold. dry flat."]])
+    wl = create_work_list(session, meta, admin, file_name="a.xlsx", content=content, approve_all=True)
+    cols = {c["header"]: c for c in wl.loaded_columns}
+    assert cols["Fabrication"]["written"] == 1 and cols["Care Instructions"]["written"] == 1
+    sc = _sc(session, "200809", "FVP")
+    pv = session.execute(select(ProductValue).where(ProductValue.entity_id == sc.id, ProductValue.attribute_code == "fabric")).scalar_one()
+    assert pv.value_ref == fabric.id
+    st = session.get(ProductEntity, sc.parent_id)
+    care = session.execute(select(ProductValue).where(ProductValue.entity_id == st.id, ProductValue.attribute_code == "care_instructions")).scalar_one()
+    assert care.value_text == "hand_wash_cold_dry_flat"
 
 
 def test_gap_analysis_against_the_setup_file(session, ingested, meta, admin):
@@ -205,6 +283,13 @@ def test_work_list_api_end_to_end(session, ingested, meta, admin):
     content = _xlsx(["UPC", "Product name"], [["840000000011", "Skylar Top"], ["840000000052", "Navy One Piece"], ["1", ""]])
     r = client.post("/api/worklists", headers=ADMIN, data={"name": "UPC drop"}, files={"file": ("drop.xlsx", content, "application/octet-stream")})
     assert r.status_code == 400 and "Confirm that every value" in r.json()["detail"]
+    pv = client.post("/api/worklists/preview", headers=ADMIN, files={"file": ("drop.xlsx", content, "application/octet-stream")})
+    assert pv.status_code == 200, pv.text
+    assert {c["header"]: c["status"] for c in pv.json()["columns"]} == {"UPC": "key", "Product name": "load"}
+    bad_map = client.post("/api/worklists/preview", headers=ADMIN, data={"column_map": "[1]"},
+                          files={"file": ("drop.xlsx", content, "application/octet-stream")})
+    assert bad_map.status_code == 400
+    assert session.execute(select(WorkList)).first() is None
     r = client.post("/api/worklists", headers=ADMIN, data={"name": "UPC drop", "approve_all": "true"},
                     files={"file": ("drop.xlsx", content, "application/octet-stream")})
     assert r.status_code == 200, r.text
