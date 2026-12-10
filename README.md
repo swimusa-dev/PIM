@@ -96,6 +96,33 @@ page (GOV-04); and the resolved Mirakl and Target+ stubs point at Rithum (ARC-05
 and section 8e of the setup guide. What remains needs the workspace: the PLT-00 spikes, UC app telemetry, the group
 role mapper, and credentials for Walmart, Rithum, Air and the Shopify development store.
 
+## The simplified workflow: Work a list (2026-12-10)
+
+The nav now leads with one four-stage flow, built from the owner decisions of 2026-12-10 (D-19 in `docs/decisions.md`):
+
+1. **Upload and match.** On **Work a list** (`/work`) the user uploads a CSV or Excel file of style numbers, style-colors,
+   SKUs or UPCs the ERP already knows, or pastes them. Every line resolves to style-colors: a style brings every color, a
+   SKU or UPC rolls up to its style-color. Lines that match nothing are listed with the reason. Any other column whose
+   header matches a PIM field (by setup file alias, attribute label or code) is loaded as an approved value as part of
+   the upload, with provenance `import` and a change set, so it can be rolled back.
+2. **Review every field.** The list opens in the product grid locked to those style-colors, at style-color level, with
+   every attribute available in the column chooser and saved views. Edits land as approved values by default
+   (`PIM_AUTO_APPROVE_EDITS`, on; set it to `false` to bring the DM-08 draft and approval step back). In a work list a
+   style-level field shown on a style-color row is edited through to the owning style, so one grid fills the whole file.
+3. **Pick a template, see the gaps.** Choosing an export template runs the gap analysis: per row and per column, every
+   cell that export would leave blank, highlighted in the grid, with a "show only rows with gaps" switch. Channel
+   templates (Shopify, and the retailer feeds once enabled) take their gaps from channel readiness.
+4. **Export.** Download the file in the template's layout (xlsx or csv, with the PIM Export Report sheet), export only
+   the complete rows, or for a channel build the Shopify package or run the feed from the same screen.
+
+**Export templates** (`/export-templates`) lists the built-in Product Information Setup File, the enabled channels, and
+the templates the team saves. A new one starts from the file a channel handed over: its header row becomes the columns,
+each is matched to a PIM field where the name is recognizable, the user confirms the rest and ticks which columns count
+as gaps, and the template appears in every work list's picker. Blue Cherry and the PIM are the only inputs; Shopify is an
+export target only. The other pages (My Work, Approvals, Imports, Worksheets, Setup file, Bulk actions, Exports,
+Packages, Images, AI, Reference data, Rules) stay reachable under **Advanced** in the nav. API:
+`/api/worklists` and `/api/export-templates` (see `backend/pim/api/worklists.py` and `backend/pim/api/export_templates.py`).
+
 ## Product Information Setup File export
 
 The **Setup file** page (`/setup-file`) produces the VA Product Information Setup File from approved PIM data, in the

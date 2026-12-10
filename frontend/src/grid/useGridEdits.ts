@@ -44,7 +44,8 @@ export function useGridEdits(queryKey: unknown[], userEmail: string | undefined,
       qc.setQueryData<ProductQueryResult>(queryKey, (old) => {
         if (!old) return old;
         const rows = old.rows.map((r): ProductRow => {
-          if (r.entity_id !== entityId) return r;
+          // A write to a style also changes the inherited cell on its style-colors (work list mode edits through).
+          if (r.entity_id !== entityId && r.parent_id !== entityId) return r;
           const prev: ValueCell = r.values[code] ?? {
             value: null,
             source_type: "user",
@@ -122,8 +123,9 @@ export function useGridEdits(queryKey: unknown[], userEmail: string | undefined,
         if (undoStack.current.length > 50) undoStack.current.shift();
         setCanUndo(true);
       }
-      // Refresh completeness and readiness in the background.
+      // Refresh completeness and readiness in the background, and a work list's gap analysis right away.
       qc.invalidateQueries({ queryKey: ["products"], refetchType: "none" });
+      if (applied.length > 0) qc.invalidateQueries({ queryKey: ["worklists"] });
     },
     [channelCode, patchCache, qc, setStatuses],
   );

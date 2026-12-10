@@ -24,7 +24,7 @@ from pim.services.metadata import LEVEL_ORDER, Metadata
 from pim.services.readiness import snapshots_for
 from pim.services.values import resolve_cells
 
-CORE_FIELDS = {"style_number", "color_code", "size", "sku", "upc", "family_code", "lifecycle_status", "label", "entity_type"}
+CORE_FIELDS = {"id", "style_number", "color_code", "size", "sku", "upc", "family_code", "lifecycle_status", "label", "entity_type"}
 
 
 @dataclass

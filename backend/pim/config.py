@@ -75,6 +75,9 @@ class Settings(BaseSettings):
     feature_channel_send: bool = False  # EXP-05/06: actually call retailer adapters; off until credentials and tests exist
     ai_mapping_confidence_threshold: float = 0.70  # IMP-02
     feature_ai_mapping_suggest: bool = False  # IMP-02: ask the classify endpoint for header mappings the fuzzy matcher missed
+    # Simplified workflow (2026-12-10): an editor's value, and a value from an uploaded list, counts as approved
+    # unless this is turned off; approval then returns as an optional step per attribute group (DM-08).
+    auto_approve_edits: bool = True
     history_hot_years: float = 2.0  # GOV-02: history rows older than this leave Lakebase once copied to Delta
     app_base_url: str = ""  # DM-07/DM-09 digest links, for example https://pim-xxxx.databricksapps.com
 

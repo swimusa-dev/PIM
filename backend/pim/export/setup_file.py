@@ -71,6 +71,28 @@ class Column:
     sources: tuple[str, ...]
     aliases: tuple[str, ...] = ()
     width: float = 16
+    required: bool = False  # a gap when the export has nothing for it (saved templates; the setup file marks none)
+
+    def to_dict(self) -> dict:
+        return {"group": self.group, "header": self.header, "sources": list(self.sources), "aliases": list(self.aliases),
+                "width": self.width, "required": self.required}
+
+    @classmethod
+    def from_dict(cls, d: dict) -> Column:
+        return cls(group=str(d.get("group") or ""), header=str(d.get("header") or ""),
+                   sources=tuple(str(x) for x in (d.get("sources") or []) if x),
+                   aliases=tuple(str(x) for x in (d.get("aliases") or []) if x),
+                   width=float(d.get("width") or 16), required=bool(d.get("required", False)))
+
+    @property
+    def attribute_code(self) -> str | None:
+        """The first attribute this column reads, if any (what a grid can highlight)."""
+        for src in self.sources:
+            if src.startswith("attr:"):
+                return src[5:]
+            if src.startswith("ref:"):
+                return src[4:].partition(".")[0]
+        return None
 
 
 COLUMNS: tuple[Column, ...] = (
@@ -224,9 +246,9 @@ class _Context:
     images: dict[str, str] = field(default_factory=dict)  # style-color id -> URL
 
 
-def _attr_codes() -> set[str]:
+def _attr_codes(columns: Iterable[Column] = COLUMNS) -> set[str]:
     out: set[str] = set()
-    for c in COLUMNS:
+    for c in columns:
         for s in c.sources:
             if s.startswith("attr:"):
                 out.add(s[5:])
@@ -235,10 +257,10 @@ def _attr_codes() -> set[str]:
     return out
 
 
-def missing_attributes(meta: Metadata) -> dict[str, list[str]]:
+def missing_attributes(meta: Metadata, columns: Iterable[Column] = COLUMNS) -> dict[str, list[str]]:
     """Setup file header -> attribute codes the column reads that the PIM does not define yet."""
     out: dict[str, list[str]] = {}
-    for c in COLUMNS:
+    for c in columns:
         codes = [s[5:] for s in c.sources if s.startswith("attr:")]
         defined = [x for x in codes if x in meta.attributes]
         others = [s for s in c.sources if not s.startswith("attr:")]
@@ -247,11 +269,12 @@ def missing_attributes(meta: Metadata) -> dict[str, list[str]]:
     return out
 
 
-def _load(session: Session, meta: Metadata, user: CurrentUser, ents: list[ProductEntity]) -> _Context:
+def _load(session: Session, meta: Metadata, user: CurrentUser, ents: list[ProductEntity],
+          columns: Iterable[Column] = COLUMNS) -> _Context:
     ctx = _Context(session, meta, user)
     if not ents:
         return ctx
-    codes = sorted(c for c in _attr_codes() if c in meta.attributes)
+    codes = sorted(c for c in _attr_codes(columns) if c in meta.attributes)
     upper_codes = [c for c in codes if meta.attributes[c].level in ("style", "style_color")]
     sku_codes = [c for c in codes if meta.attributes[c].level == "sku"]
     ctx.cells = resolve_cells(session, meta, user, ents, upper_codes, include_drafts=False)
@@ -399,13 +422,13 @@ def _resolve(ctx: _Context, ent: ProductEntity, source: str) -> Any:
         return size_range(meta, ctx.skus.get(ent.id, []))
     if source == "image":
         return ctx.images.get(ent.id)
-    raise ValueError(f"Unknown setup file source {source}")
+    return None
 
 
-def row_values(ctx: _Context, ent: ProductEntity) -> dict[str, Any]:
+def row_values(ctx: _Context, ent: ProductEntity, columns: Iterable[Column] = COLUMNS) -> dict[str, Any]:
     """Setup file header -> PIM value (None when the PIM has nothing usable)."""
     out: dict[str, Any] = {}
-    for col in COLUMNS:
+    for col in columns:
         val = None
         for src in col.sources:
             val = _resolve(ctx, ent, src)
@@ -537,6 +560,7 @@ def _write_report(wb: Workbook, user: CurrentUser, result: SetupFileResult, mode
         ws.append([r.row, r.style, r.color, r.name, labels.get(r.result, r.result), ", ".join(r.filled),
                    "\n".join(r.changed), ", ".join(r.blank), ", ".join(r.kept)])
         for c in ws[ws.max_row]:
+            _text_cell(c)
             c.alignment = wrap
     for letter, width in zip("ABCDEFGHI", (7, 11, 11, 28, 18, 50, 60, 40, 40), strict=True):
         ws.column_dimensions[letter].width = width
@@ -545,11 +569,18 @@ def _write_report(wb: Workbook, user: CurrentUser, result: SetupFileResult, mode
 # ---------------------------------------------------------------------------------------------------
 # Writing cells
 # ---------------------------------------------------------------------------------------------------
+def _text_cell(c: Any) -> None:
+    """A PIM value that starts with "=" is text someone typed, never a formula to run when the file is opened."""
+    if c.data_type == "f":
+        c.data_type = "s"
+
+
 def _set_cell(ws: Worksheet, row: int, col: int, header: str, value: Any) -> None:
     c = ws.cell(row=row, column=col)
     if isinstance(value, datetime):
         value = value.date()
     c.value = value
+    _text_cell(c)
     if header == "Style Image" and isinstance(value, str) and value.startswith("http"):
         c.hyperlink = value
         c.style = "Hyperlink"
@@ -564,7 +595,7 @@ def _set_cell(ws: Worksheet, row: int, col: int, header: str, value: Any) -> Non
 def _apply_row(ws: Worksheet, row: int, col_map: dict[int, Column], values: dict[str, Any], rep: RowReport,
                keep_file_values: bool) -> None:
     for idx, col in col_map.items():
-        if col.header in ("Style #", "Color Code"):
+        if col.header in ("Style #", "Color Code") or "entity:style_number" in col.sources or "entity:color_code" in col.sources:
             continue
         old = ws.cell(row=row, column=idx).value
         new = values.get(col.header)
@@ -592,42 +623,62 @@ def _file_name(stem: str) -> str:
 
 
 def build_setup_workbook(session: Session, meta: Metadata, user: CurrentUser, entities: list[ProductEntity],
-                         title: str = "PIM_Product_Information_Setup_File") -> SetupFileResult:
-    """A new setup file for the given style-colors, in the VA setup file layout."""
+                         title: str = "PIM_Product_Information_Setup_File", columns: tuple[Column, ...] = COLUMNS,
+                         sheet_title: str = "Sheet1", group_row: bool | None = None) -> SetupFileResult:
+    """A new workbook for the given style-colors in a column layout: the VA setup file by default, or a saved template.
+
+    `group_row`: write the merged group header row above the field row. Default: only when any column has a group.
+    """
     ents = [e for e in entities if e.level == "style_color"]
-    ctx = _load(session, meta, user, ents)
+    ctx = _load(session, meta, user, ents, columns)
     wb = Workbook()
     ws = wb.active
-    ws.title = "Sheet1"
-    groups = [c.group for c in COLUMNS]
-    ws.append(groups)
-    ws.append([c.header for c in COLUMNS])
-    start = 1
-    for i in range(2, len(groups) + 2):
-        if i == len(groups) + 1 or groups[i - 1] != groups[start - 1]:
-            if i - 1 > start:
-                ws.merge_cells(start_row=1, start_column=start, end_row=1, end_column=i - 1)
-            start = i
-    for c in ws[1]:
-        c.font = Font(bold=True, color="FFFFFF")
-        c.fill = PatternFill("solid", fgColor=TEAL)
-        c.alignment = Alignment(horizontal="center")
-    for c in ws[2]:
+    # Excel forbids \ / ? * [ ] : in a sheet name and caps it at 31 characters.
+    ws.title = re.sub(r"\s+", " ", re.sub(r"[\\/?*\[\]:]+", " ", sheet_title)).strip()[:31] or "Sheet1"
+    groups = [c.group for c in columns]
+    if group_row is None:
+        group_row = any(groups)
+    if group_row:
+        ws.append(groups)
+        for c in ws[1]:
+            _text_cell(c)
+        start = 1
+        for i in range(2, len(groups) + 2):
+            if i == len(groups) + 1 or groups[i - 1] != groups[start - 1]:
+                if i - 1 > start:
+                    ws.merge_cells(start_row=1, start_column=start, end_row=1, end_column=i - 1)
+                start = i
+        for c in ws[1]:
+            c.font = Font(bold=True, color="FFFFFF")
+            c.fill = PatternFill("solid", fgColor=TEAL)
+            c.alignment = Alignment(horizontal="center")
+    ws.append([c.header for c in columns])
+    header_row = 2 if group_row else 1
+    for c in ws[header_row]:
+        _text_cell(c)
         c.font = Font(bold=True)
         c.alignment = Alignment(wrap_text=True, vertical="center")
-    for i, col in enumerate(COLUMNS, start=1):
+        if not group_row:
+            c.font = Font(bold=True, color="FFFFFF")
+            c.fill = PatternFill("solid", fgColor=TEAL)
+    for i, col in enumerate(columns, start=1):
         ws.column_dimensions[get_column_letter(i)].width = col.width
-    col_map = dict(enumerate(COLUMNS, start=1))
+    col_map = dict(enumerate(columns, start=1))
+    style_cols = [i for i, c in col_map.items() if "entity:style_number" in c.sources]
+    color_cols = [i for i, c in col_map.items() if "entity:color_code" in c.sources]
     reports: list[RowReport] = []
-    for n, ent in enumerate(ents, start=3):
-        values = row_values(ctx, ent)
-        ws.cell(row=n, column=5, value=ent.style_number)
-        ws.cell(row=n, column=10, value=ent.color_code)
+    for n, ent in enumerate(ents, start=header_row + 1):
+        values = row_values(ctx, ent, columns)
+        for i in style_cols:
+            ws.cell(row=n, column=i, value=ent.style_number)
+        for i in color_cols:
+            ws.cell(row=n, column=i, value=ent.color_code)
         rep = RowReport(row=n, style=ent.style_number, color=ent.color_code or "", name=str(values.get("Style Name") or ""))
         _apply_row(ws, n, col_map, values, rep, keep_file_values=False)
         reports.append(rep)
-    ws.freeze_panes = "F3"
-    result = SetupFileResult(b"", _file_name(title), reports, missing_attributes(meta))
+    freeze_col = (max(style_cols + color_cols) + 1) if (style_cols or color_cols) else 1
+    ws.freeze_panes = ws.cell(row=header_row + 1, column=min(freeze_col, len(columns) + 1)).coordinate
+    result = SetupFileResult(b"", _file_name(title), reports, missing_attributes(meta, columns))
     _write_report(wb, user, result, "new")
     buf = io.BytesIO()
     wb.save(buf)
@@ -730,10 +781,15 @@ def style_colors_for(session: Session, user: CurrentUser, keys: list[tuple[str, 
 
 __all__ = [
     "COLUMNS",
+    "Column",
+    "RowReport",
+    "SetupFileResult",
+    "is_blank",
+    "normalize_header",
+    "row_values",
     "REPORT_SHEET",
     "XLSX_MEDIA_TYPE",
     "SetupFileError",
-    "SetupFileResult",
     "build_setup_workbook",
     "fill_setup_workbook",
     "parse_style_keys",

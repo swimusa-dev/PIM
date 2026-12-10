@@ -70,3 +70,4 @@ from pim.models.product import (  # noqa: F401
 )
 from pim.models.rbac import BrandScope, Role, SavedView, UserRole  # noqa: F401
 from pim.models.relationships import ProductRelationship, RelationshipType  # noqa: F401
+from pim.models.worklists import ExportTemplate, WorkList  # noqa: F401

@@ -121,6 +121,11 @@ import type {
   RelationshipType,
   RestoreToResult,
   RollbackResult,
+  ExportSource,
+  ExportTemplateSpec,
+  ExportTemplateSuggestion,
+  GapAnalysis,
+  WorkList,
 } from "./types";
 import type {
   ApplyStatus,
@@ -177,6 +182,8 @@ export interface SetupFileSummary {
   unmapped_headers: string[];
   images_dropped: boolean;
   styles_not_found?: string[];
+  template_id?: string;
+  rows_exported?: number;
 }
 
 export interface FileDownload {
@@ -462,6 +469,47 @@ export const api = {
       fd.append("keep_file_values", keepFileValues ? "true" : "false");
       return downloadRequest("/api/setup-file/fill", { method: "POST", body: fd });
     },
+  },
+
+  // ---- Simplified workflow (2026-12-10): work lists and export templates ----
+  worklists: {
+    list: (mine = false) => get<WorkList[]>(`/api/worklists${qs({ mine })}`),
+    detail: (id: string) => get<WorkList>(`/api/worklists/${encodeURIComponent(id)}`),
+    create: (input: { file?: File | null; text?: string; name?: string }) => {
+      const fd = new FormData();
+      if (input.file) fd.append("file", input.file);
+      if (input.text) fd.append("text", input.text);
+      if (input.name) fd.append("name", input.name);
+      return request<WorkList>("/api/worklists", { method: "POST", body: fd });
+    },
+    patch: (id: string, body: { name?: string; template_id?: string | null }) =>
+      request<WorkList>(`/api/worklists/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) }),
+    remove: (id: string) => del<void>(`/api/worklists/${encodeURIComponent(id)}`),
+    addLines: (id: string, text: string) => post<WorkList>(`/api/worklists/${encodeURIComponent(id)}/lines`, { text }),
+    removeEntities: (id: string, entity_ids: string[]) => post<WorkList>(`/api/worklists/${encodeURIComponent(id)}/remove`, { entity_ids }),
+    gaps: (id: string, template_id: string) => post<GapAnalysis>(`/api/worklists/${encodeURIComponent(id)}/gaps`, { template_id }),
+    export: (id: string, body: { template_id: string; file_name?: string; entity_ids?: string[] }) =>
+      downloadRequest(`/api/worklists/${encodeURIComponent(id)}/export`, {
+        method: "POST",
+        body: JSON.stringify(body),
+        headers: { "Content-Type": "application/json" },
+      }),
+  },
+
+  exportTemplates: {
+    list: () => get<ExportTemplateSpec[]>("/api/export-templates"),
+    detail: (id: string) => get<ExportTemplateSpec>(`/api/export-templates/${encodeURIComponent(id)}`),
+    sources: () => get<ExportSource[]>("/api/export-templates/sources"),
+    suggest: (file: File, headerRow?: number) => {
+      const fd = new FormData();
+      fd.append("file", file);
+      if (headerRow) fd.append("header_row", String(headerRow));
+      return request<ExportTemplateSuggestion>("/api/export-templates/suggest", { method: "POST", body: fd });
+    },
+    create: (body: Partial<ExportTemplateSpec> & { name: string; columns: unknown[] }) => post<ExportTemplateSpec>("/api/export-templates", body),
+    update: (id: string, body: Partial<ExportTemplateSpec> & { name: string; columns: unknown[] }) =>
+      put<ExportTemplateSpec>(`/api/export-templates/${encodeURIComponent(id)}`, body),
+    remove: (id: string) => del<void>(`/api/export-templates/${encodeURIComponent(id)}`),
   },
 
   worksheets: {

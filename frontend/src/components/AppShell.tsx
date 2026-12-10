@@ -1,14 +1,23 @@
 // App shell: left nav (Phase 4 adds AI, AI-04), top bar with signed-in email and notification bell (DM-09), ERP
 // staleness banner (IMP-09).
 
+import { useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useHealth, useMe } from "../api/hooks";
 import { formatDate, hoursSince } from "../lib/format";
 import { NotificationBell } from "./NotificationBell";
 
-const NAV: { to: string; label: string; end?: boolean; sub?: boolean }[] = [
+// Simplified workflow (2026-12-10): the nav leads with the four-stage flow (Work a list), the all-products grid, the
+// export templates and Admin. Everything else stays reachable under Advanced until the team asks for it back.
+type NavItem = { to: string; label: string; end?: boolean; sub?: boolean };
+const NAV: NavItem[] = [
   { to: "/", label: "Home", end: true },
-  { to: "/products", label: "Products" },
+  { to: "/work", label: "Work a list" },
+  { to: "/products", label: "All products" },
+  { to: "/export-templates", label: "Export templates" },
+  { to: "/admin", label: "Admin", end: true },
+];
+const ADVANCED: NavItem[] = [
   { to: "/workflows", label: "My Work" },
   { to: "/approvals", label: "Approvals" },
   { to: "/imports", label: "Imports" },
@@ -20,15 +29,33 @@ const NAV: { to: string; label: string; end?: boolean; sub?: boolean }[] = [
   { to: "/images", label: "Images" },
   { to: "/ai", label: "AI" },
   { to: "/reference", label: "Reference data" },
-  { to: "/admin", label: "Admin", end: true },
-  { to: "/admin/rules", label: "Rules", sub: true },
+  { to: "/admin/rules", label: "Rules" },
 ];
+const LS_ADVANCED = "pim.nav.advanced";
 
 export function AppShell() {
   const me = useMe();
   const health = useHealth();
   const loc = useLocation();
   const flush = loc.pathname === "/products";
+  const onAdvancedPage = ADVANCED.some((n) => loc.pathname === n.to || loc.pathname.startsWith(n.to + "/"));
+  const [advanced, setAdvanced] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(LS_ADVANCED) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const showAdvanced = advanced || onAdvancedPage;
+  const toggleAdvanced = () => {
+    const next = !showAdvanced;
+    setAdvanced(next);
+    try {
+      localStorage.setItem(LS_ADVANCED, next ? "1" : "0");
+    } catch {
+      // ignore storage failures
+    }
+  };
 
   const h = health.data;
   const stale = h?.erp_stale;
@@ -52,6 +79,15 @@ export function AppShell() {
               {n.label}
             </NavLink>
           ))}
+          <button type="button" className="nav-section" onClick={toggleAdvanced} aria-expanded={showAdvanced}>
+            {showAdvanced ? "▾" : "▸"} Advanced
+          </button>
+          {showAdvanced &&
+            ADVANCED.map((n) => (
+              <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => `${isActive ? "active" : ""} sub`}>
+                {n.label}
+              </NavLink>
+            ))}
         </nav>
         <div style={{ marginTop: "auto", padding: 12 }} className="faint small">
           {h ? `Version ${h.version}` : ""}

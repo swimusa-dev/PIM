@@ -15,6 +15,8 @@ os.environ.setdefault("PIM_TEST_DATABASE_URL", "postgresql+psycopg://pim@localho
 os.environ["PIM_DATABASE_URL"] = os.environ["PIM_TEST_DATABASE_URL"]
 os.environ["PIM_DEV_USER_EMAIL"] = "admin@swimusa.com"
 os.environ["PIM_DEV_USER_ROLES"] = "pim_admin"
+# The existing suite exercises the DM-08 draft path; the work list tests turn auto-approval on explicitly.
+os.environ.setdefault("PIM_AUTO_APPROVE_EDITS", "false")
 os.environ["PIM_PACKAGE_VOLUME"] = str(Path(__file__).parent / "_tmp" / "packages")
 os.environ["PIM_IMPORT_VOLUME"] = str(Path(__file__).parent / "_tmp" / "imports")
 
@@ -31,6 +33,7 @@ from pim.services.metadata import invalidate, load_metadata  # noqa: E402
 FIXTURES = Path(__file__).parent / "fixtures"
 
 MUTABLE_TABLES = [
+    "work_list", "export_template",
     "import_conflict", "import_row", "import_batch", "mapping_template", "worksheet_export", "bulk_action", "rule_run", "rule",
     "comment", "notification", "user_setting", "product_relationship",
     "ai_output", "ai_run", "ai_eval_run", "ai_eval_case", "quality_snapshot",

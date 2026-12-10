@@ -38,7 +38,17 @@ interface CellPos {
   c: number;
 }
 
-export function ProductGridPage() {
+export interface ProductGridProps {
+  /** Lock the grid to these style-colors (a work list). The level switcher is hidden and the filter is not shown as a chip. */
+  entityIds?: string[];
+  /** Entity id -> attribute codes the chosen export template would leave blank; those cells are highlighted. */
+  gapCells?: Map<string, Set<string>>;
+  /** Column keys to show in addition to the user's own columns (the template's gap columns). */
+  extraColumns?: string[];
+}
+
+export function ProductGridPage({ entityIds, gapCells, extraColumns }: ProductGridProps = {}) {
+  const locked = entityIds !== undefined;
   const navigate = useNavigate();
   const toast = useToast();
   const me = useMe();
@@ -48,6 +58,7 @@ export function ProductGridPage() {
   const optionLists = useOptionLists();
 
   const [level, setLevel] = useState<Level>(() => {
+    if (locked) return "style_color";
     try {
       const v = localStorage.getItem(LS_LEVEL);
       return v === "style" || v === "style_color" || v === "sku" ? v : "style_color";
@@ -82,9 +93,10 @@ export function ProductGridPage() {
 
   const effectiveColumns = useMemo(() => {
     const base = columns ?? defaultColumns(level, channels.data ?? []);
+    const merged = extraColumns?.length ? [...base, ...extraColumns.filter((k) => !base.includes(k))] : base;
     // Keep only columns that exist at this level; a view saved at another level may reference others.
-    return base.filter((k) => fieldByKey.has(k));
-  }, [columns, level, channels.data, fieldByKey]);
+    return merged.filter((k) => fieldByKey.has(k));
+  }, [columns, level, channels.data, fieldByKey, extraColumns]);
   const visibleFields = useMemo(
     () => effectiveColumns.map((k) => fieldByKey.get(k)!).filter(Boolean),
     [effectiveColumns, fieldByKey],
@@ -154,18 +166,22 @@ export function ProductGridPage() {
     [filters],
   );
 
+  const lockFilter = useMemo<QueryFilter[]>(
+    () => (locked ? [{ field: "id", op: "in", value: entityIds.length ? entityIds : ["__none__"] }] : []),
+    [locked, entityIds],
+  );
   const queryBody: ProductQuery = useMemo(
     () => ({
       level,
       page,
       page_size: PAGE_SIZE,
       sort,
-      filters: activeFilters,
+      filters: [...lockFilter, ...activeFilters],
       search,
       columns: effectiveColumns,
       view_id: activeView?.id,
     }),
-    [level, page, sort, activeFilters, search, effectiveColumns, activeView?.id],
+    [level, page, sort, lockFilter, activeFilters, search, effectiveColumns, activeView?.id],
   );
   const queryKey = useMemo(() => ["products", "query", queryBody], [queryBody]);
   const q = useQuery({
@@ -208,14 +224,19 @@ export function ProductGridPage() {
       if (!field || field.kind !== "attr" || !field.attr) return false;
       const a = field.attr;
       if (a.status === "deprecated") return false;
-      if (a.level !== row.level) return false; // strict ownership (DM-01)
       if (a.source_of_truth === "erp") return false;
       if (groupReadOnly.has(a.group_code)) return false;
       const cell = row.values[a.code];
+      // Work list mode: a style-level value shown on a style-color row is edited through to the owning style, so the
+      // whole setup file can be filled in one grid (DM-01 ownership still holds: the write lands on the style).
+      if (locked && a.level === "style" && row.level === "style_color" && row.parent_id) {
+        return (!cell?.read_only || cell.read_only_reason === "inherited") && canEdit(me.data, a);
+      }
+      if (a.level !== row.level) return false; // strict ownership (DM-01)
       if (cell?.read_only) return false;
       return canEdit(me.data, a);
     },
-    [groupReadOnly, me.data],
+    [groupReadOnly, me.data, locked],
   );
 
   const range = useMemo(() => {
@@ -266,6 +287,13 @@ export function ProductGridPage() {
     [rows, fieldAt, isEditable, edits],
   );
 
+  /** The entity a cell's edit is written to: the row itself, or its style for an inherited style-level field (work list mode). */
+  const targetFor = useCallback(
+    (row: ProductRow, attrLevel: string): string =>
+      locked && attrLevel === "style" && row.level === "style_color" && row.parent_id ? row.parent_id : row.entity_id,
+    [locked],
+  );
+
   const commitEdit = useCallback(
     (pos: CellPos, value: unknown) => {
       const row = rows[pos.r];
@@ -274,9 +302,9 @@ export function ProductGridPage() {
       const prev = cellValue(row.values[field.attr.code]);
       setEditing(null);
       if (JSON.stringify(prev ?? null) === JSON.stringify(value ?? null)) return;
-      void edits.applyEdits([{ entity_id: row.entity_id, code: field.attr.code, value, prev }]);
+      void edits.applyEdits([{ entity_id: targetFor(row, field.attr.level), code: field.attr.code, value, prev }]);
     },
-    [rows, fieldAt, edits],
+    [rows, fieldAt, edits, targetFor],
   );
 
   const afterEditNavigate = useCallback(
@@ -346,12 +374,12 @@ export function ProductGridPage() {
           const parsed = parseInput(text, a, a.option_list_code ? listByCode[a.option_list_code] : undefined);
           if (!parsed.ok) {
             invalid += 1;
-            edits.markRejected(row.entity_id, a.code, parsed.error ?? "Invalid value");
+            edits.markRejected(targetFor(row, a.level), a.code, parsed.error ?? "Invalid value");
             continue;
           }
           const prev = cellValue(row.values[a.code]);
           if (JSON.stringify(prev ?? null) === JSON.stringify(parsed.value ?? null)) continue;
-          specs.push({ entity_id: row.entity_id, code: a.code, value: parsed.value, prev });
+          specs.push({ entity_id: targetFor(row, a.level), code: a.code, value: parsed.value, prev });
         }
       }
       setAnchor({ r: rStart, c: cStart });
@@ -363,7 +391,7 @@ export function ProductGridPage() {
       if (invalid) notes.push(`${invalid} invalid`);
       if (notes.length) toast(`Paste: ${notes.join(", ")}`, invalid ? "warn" : "ok");
     },
-    [active, range, rows, fieldAt, isEditable, listByCode, edits, colCount, toast],
+    [active, range, rows, fieldAt, isEditable, listByCode, edits, colCount, toast, targetFor],
   );
 
   const fillDown = useCallback(() => {
@@ -380,12 +408,12 @@ export function ProductGridPage() {
         if (!row || !isEditable(row, field)) continue;
         const prev = cellValue(row.values[field.attr.code]);
         if (JSON.stringify(prev ?? null) === JSON.stringify(value ?? null)) continue;
-        specs.push({ entity_id: row.entity_id, code: field.attr.code, value, prev });
+        specs.push({ entity_id: targetFor(row, field.attr.level), code: field.attr.code, value, prev });
       }
     }
     if (specs.length) void edits.applyEdits(specs);
     else toast("Nothing to fill: the cells below are read-only or already equal", "warn");
-  }, [range, rows, fieldAt, isEditable, edits, toast]);
+  }, [range, rows, fieldAt, isEditable, edits, toast, targetFor]);
 
   const clearSelection = useCallback(() => {
     if (!range) return;
@@ -398,11 +426,11 @@ export function ProductGridPage() {
         if (!isEditable(row, field)) continue;
         const prev = cellValue(row.values[field!.attr!.code]);
         if (prev === null || prev === undefined) continue;
-        specs.push({ entity_id: row.entity_id, code: field!.attr!.code, value: null, prev });
+        specs.push({ entity_id: targetFor(row, field!.attr!.level), code: field!.attr!.code, value: null, prev });
       }
     }
     if (specs.length) void edits.applyEdits(specs);
-  }, [range, rows, fieldAt, isEditable, edits]);
+  }, [range, rows, fieldAt, isEditable, edits, targetFor]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (editing) return;
@@ -571,7 +599,7 @@ export function ProductGridPage() {
         />
       );
     }
-    const st = edits.status.get(statusKey(row.entity_id, a.code));
+    const st = edits.status.get(statusKey(targetFor(row, a.level), a.code));
     const shown = cell?.draft ? cell.draft.value : cellValue(cell);
     const text = cell?.not_applicable ? "N/A" : displayValue(shown, a, listByCode);
     return (
@@ -589,7 +617,7 @@ export function ProductGridPage() {
             {st.message ? st.message.slice(0, 60) : "Rejected"}
           </span>
         )}
-        <LockIcon cell={cell} />
+        {!isEditable(row, field) && <LockIcon cell={cell} />}
       </Provenance>
     );
   };
@@ -599,13 +627,15 @@ export function ProductGridPage() {
       <div className="grid-toolbar">
         <div className="row" style={{ justifyContent: "space-between" }}>
           <div className="row">
-            <div className="seg" role="tablist" aria-label="Hierarchy level">
-              {(["style", "style_color", "sku"] as Level[]).map((l) => (
-                <button key={l} className={l === level ? "active" : ""} onClick={() => changeLevel(l)}>
-                  {LEVEL_LABEL[l]}
-                </button>
-              ))}
-            </div>
+            {!locked && (
+              <div className="seg" role="tablist" aria-label="Hierarchy level">
+                {(["style", "style_color", "sku"] as Level[]).map((l) => (
+                  <button key={l} className={l === level ? "active" : ""} onClick={() => changeLevel(l)}>
+                    {LEVEL_LABEL[l]}
+                  </button>
+                ))}
+              </div>
+            )}
             <form
               className="row"
               onSubmit={(e) => {
@@ -686,10 +716,12 @@ export function ProductGridPage() {
       >
         {(q.isLoading || (!q.data && (attrs.isLoading || groups.isLoading || channels.isLoading))) && <Spinner label="Loading products" />}
         {q.data && rows.length === 0 && (
-          <Empty title="No products match">
+          <Empty title={locked ? "Nothing in this list matches" : "No products match"}>
             {search || activeFilters.length
               ? "Change the search or remove a filter. Saved views keep their filters until you clear them."
-              : "No entities exist at this level yet. Run the Style Master ingest from Admin, Telemetry."}
+              : locked
+                ? "The list has no style-colors yet. Add style numbers, SKUs or UPCs above."
+                : "No entities exist at this level yet. Run the Style Master ingest from Admin, Telemetry."}
           </Empty>
         )}
         {rows.length > 0 && (
@@ -781,7 +813,7 @@ export function ProductGridPage() {
                       const inRange = !!range && r >= range.r1 && r <= range.r2 && c >= range.c1 && c <= range.c2;
                       const isActive = active?.r === r && active.c === c;
                       const isEditingHere = editing?.r === r && editing.c === c;
-                      const st = f.attr ? edits.status.get(statusKey(row.entity_id, f.attr.code)) : undefined;
+                      const st = f.attr ? edits.status.get(statusKey(targetFor(row, f.attr.level), f.attr.code)) : undefined;
                       const cls = [
                         !editable && f.kind === "attr" ? "ro" : "",
                         inRange ? "selected" : "",
@@ -789,6 +821,7 @@ export function ProductGridPage() {
                         isEditingHere ? "editing" : "",
                         st?.outcome === "draft" ? "pending" : "",
                         st?.outcome === "rejected" || st?.outcome === "error" ? "rejected" : "",
+                        f.attr && gapCells?.get(row.entity_id)?.has(f.attr.code) ? "gap" : "",
                       ]
                         .filter(Boolean)
                         .join(" ");

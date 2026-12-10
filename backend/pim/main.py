@@ -24,6 +24,7 @@ from pim.api import (
     bulk,
     dashboard,
     eligibility,
+    export_templates,
     exports,
     health,
     images,
@@ -37,6 +38,7 @@ from pim.api import (
     setup_files,
     views,
     workflows,
+    worklists,
 )
 from pim.config import get_settings
 
@@ -69,7 +71,7 @@ def create_app() -> FastAPI:
         return response
 
     for r in (health, metadata, workflows, products, views, approvals, packages, reference, dashboard, admin, imports, bulk,
-              exports, images, ai, quality, relationships, eligibility, setup_files):
+              exports, images, ai, quality, relationships, eligibility, setup_files, worklists, export_templates):
         app.include_router(r.router)
 
     @app.on_event("startup")

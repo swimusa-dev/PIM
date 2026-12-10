@@ -1867,3 +1867,125 @@ export interface ApplyStatus {
   style_colors_recomputed?: number | null;
   error?: string | null;
 }
+
+// ---- Simplified workflow (2026-12-10): work lists and export templates ----
+export interface WorkListUnmatched {
+  line: number;
+  value: string;
+  reason: string | null;
+}
+
+export interface WorkListLoadedColumn {
+  header: string;
+  attribute_code: string;
+  written: number;
+  unchanged: number;
+  rejected: number;
+  reasons: string[];
+}
+
+export interface WorkList {
+  id: string;
+  name: string;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+  source_file_name: string | null;
+  entity_ids: string[];
+  matched: number;
+  lines: number;
+  unmatched: WorkListUnmatched[];
+  key_kinds: string[];
+  loaded_columns: WorkListLoadedColumn[];
+  skipped_columns: string[];
+  values_written: number;
+  change_set_id: string | null;
+  template_id: string | null;
+  last_exported_at: string | null;
+}
+
+export type ExportTemplateKind = "setup_file" | "channel" | "saved";
+
+export interface ExportTemplateColumn {
+  header: string;
+  group: string;
+  sources: string[];
+  aliases?: string[];
+  width: number;
+  required: boolean;
+  attribute_code?: string | null;
+  matched_by?: string;
+  suggested?: string[]; // client only: the source chain proposed when the column was read from a file
+}
+
+export interface ExportTemplateSpec {
+  id: string;
+  kind: ExportTemplateKind;
+  name: string;
+  channel_code: string | null;
+  file_format: "xlsx" | "csv";
+  description: string | null;
+  key_headers: Record<string, string>;
+  columns: ExportTemplateColumn[];
+  created_by: string | null;
+  created_at: string | null;
+  last_used_at: string | null;
+  source_file_name: string | null;
+  editable: boolean;
+}
+
+export interface ExportTemplateSuggestion {
+  source_file_name: string;
+  sheet: string | null;
+  header_row: number;
+  rows_in_file: number;
+  columns: ExportTemplateColumn[];
+  key_headers: Record<string, string>;
+  sheets: (string | null)[];
+  unmatched: string[];
+}
+
+export interface ExportSource {
+  source: string;
+  label: string;
+  group: string;
+  group_order: number;
+  level?: string;
+  data_type?: string;
+  attribute_code?: string;
+}
+
+export interface GapMissing {
+  header: string;
+  attribute_code: string | null;
+}
+
+export interface GapRow {
+  entity_id: string;
+  style_number: string;
+  color_code: string | null;
+  label: string;
+  missing: GapMissing[];
+  eligible: boolean;
+  ready: boolean;
+  reasons: string[];
+  invalid: string[];
+}
+
+export interface GapColumn {
+  header: string;
+  attribute_code: string | null;
+  missing: number;
+  required: boolean;
+}
+
+export interface GapAnalysis {
+  template: ExportTemplateSpec;
+  rows: GapRow[];
+  columns: GapColumn[];
+  total_rows: number;
+  rows_with_gaps: number;
+  rows_ready: number;
+  cells_missing: number;
+  computed_at: string;
+}

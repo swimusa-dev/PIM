@@ -72,3 +72,17 @@ and the list belongs to Print reference entities). Status: resolved.
 The Shopify export carries SEO descriptions up to about 780 characters, and 504 of the 546 filled Active rows were over
 the old 160 character limit. The limit is now 300 on the attribute and on the Shopify channel readiness rule. The AI
 drafting prompt (`vita_seo_description`) still asks for at most 160, so new copy stays short. Status: resolved.
+
+## D-19 The simplified workflow (2026-12-10)
+
+Decided by the owner on a call on 2026-12-10, to get the team using the PIM. Built on branch `claude/great-carson-akqzoq`.
+
+| # | Question | Decision | Where it lands |
+|---|---|---|---|
+| 1 | Approvals | A value from an uploaded spreadsheet, or typed by an editor, counts as approved. Approval is an optional setting, off by default (`PIM_AUTO_APPROVE_EDITS=true`) | `config.auto_approve_edits`, `services/values.set_value` draft path, `services/worklists.load_values` |
+| 2 | Grid level | Style-color level, with UPCs and SKUs rolled up to their style-color (style, color, size is the UPC's unique combination) | `services/worklists.resolve_rows`; the work list grid is locked to style-color and edits style-level fields through to the style |
+| 3 | Export templates | Keep the three started (setup file, Shopify, the Rithum feeds). No Amazon file yet. Users can upload the file a channel gives them, map its columns and save it as a template | `services/export_templates`, `models.ExportTemplate`, `/export-templates` |
+| 4 | Inputs | Blue Cherry is the core and the user's upload seeds the rest. Shopify is an output, not an input. Air stays out of the match step | `services/worklists.create_work_list`; no Shopify or Air pull in the flow |
+| 5 | Gaps | One product screen shows every field; the gap analysis runs when a template is picked and highlights every field that export would leave blank | `services/export_templates.gap_analysis`, `pages/WorkList.tsx`, `ProductGridPage` `gapCells` |
+
+Nav: Home, Work a list, All products, Export templates, Admin; everything else under Advanced (hidden, not deleted) until the team asks for it.

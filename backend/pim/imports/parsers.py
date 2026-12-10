@@ -8,6 +8,7 @@ import csv
 import hashlib
 import io
 import re
+import zipfile
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any
@@ -162,8 +163,32 @@ def parse_csv(name: str, content: bytes, header_row: int | None = None, group_he
     return _build(name, None, grid, _idx(header_row), _idx(group_header_row), data_start=_idx(data_start_row))
 
 
+MAX_UNPACKED_BYTES = 100 * 1024 * 1024
+"""An xlsx is a zip. A small crafted file can unpack to many gigabytes of sheet XML, so the unpacked size is
+checked before openpyxl builds every cell in memory."""
+
+
+def check_xlsx_size(content: bytes, limit: int = MAX_UNPACKED_BYTES) -> None:
+    too_big = f"The workbook unpacks to more than {limit // (1024 * 1024)} MB; split it into smaller files"
+    try:
+        with zipfile.ZipFile(io.BytesIO(content)) as zf:
+            unpacked = 0
+            for info in zf.infolist():
+                if info.file_size > limit:
+                    raise ValueError(too_big)
+                # The declared size can be forged, so count the bytes as they actually inflate.
+                with zf.open(info) as member:
+                    while chunk := member.read(1024 * 1024):
+                        unpacked += len(chunk)
+                        if unpacked > limit:
+                            raise ValueError(too_big)
+    except zipfile.BadZipFile as exc:
+        raise ValueError("The file is not a valid XLSX workbook") from exc
+
+
 def parse_xlsx(name: str, content: bytes, header_row: int | None = None, group_header_row: int | None = None,
                data_start_row: int | None = None, only_sheet: str | None = None) -> list[ParsedFile]:
+    check_xlsx_size(content)
     wb = load_workbook(io.BytesIO(content), data_only=True, read_only=False)
     meta = read_worksheet_meta(wb)
     out: list[ParsedFile] = []
