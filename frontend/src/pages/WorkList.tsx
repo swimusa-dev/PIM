@@ -121,6 +121,12 @@ function MatchSummary({ wl, onAdd, canEdit }: { wl: WorkList; onAdd: (text: stri
             <div>
               <h4>Columns loaded from the file</h4>
               {loaded.length === 0 && <div className="faint small">The file had no other columns the PIM knows.</div>}
+              {loaded.length > 0 && loaded.every((c) => c.written === 0 && c.rejected > 0) && (
+                <div className="banner warn small" role="status">
+                  Nothing from the file was saved: every value was rejected. The reasons are listed per column below. If they say
+                  "No edit rights", your account needs a PIM role with edit rights on those groups before you upload again.
+                </div>
+              )}
               {loaded.length > 0 && (
                 <table className="data">
                   <thead>
