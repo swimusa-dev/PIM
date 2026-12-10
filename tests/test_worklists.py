@@ -267,3 +267,42 @@ def test_clear_value_follows_auto_approval(session, ingested, meta, merch, auto_
     sc = _sc(session, "200809", "FVP")
     assert set_value(session, meta, merch, sc, meta.attributes["customer_color_name"], "Festival Pink").outcome == "approved"
     assert clear_value(session, meta, merch, sc, meta.attributes["customer_color_name"]).outcome == "approved"
+
+
+def test_exports_never_carry_live_formulas(session, ingested, meta, admin):
+    from pim.services.export_templates import _csv_value, export_file
+
+    assert _csv_value('=HYPERLINK("http://x")') == '\'=HYPERLINK("http://x")'
+    assert _csv_value("@cmd") == "'@cmd" and _csv_value("+SUM(1)") == "'+SUM(1)"
+    assert _csv_value("-3") == "-3" and _csv_value("+2.5") == "+2.5" and _csv_value("- 1/2") == "- 1/2"
+    cols = suggest_columns(meta, ["Style #", "Color Code", "Product name"])
+    cols.append({"header": "=1+1", "sources": [], "required": False})
+    row = save_template(session, meta, admin, {"name": "Formula sheet", "columns": cols})
+    session.commit()
+    fvp = _sc(session, "200809", "FVP")
+    set_value(session, meta, admin, session.get(ProductEntity, fvp.parent_id), meta.attributes["product_name"], "=CMD()")
+    result = export_file(session, meta, admin, get_template(session, meta, row.id), [fvp], "Formula")
+    ws = load_workbook(io.BytesIO(result.content))["Formula sheet"]
+    assert ws["D1"].value == "=1+1" and ws["D1"].data_type == "s"
+    assert ws["C2"].value == "=CMD()" and ws["C2"].data_type == "s"
+
+
+def test_xlsx_upload_rejects_a_zip_bomb(session, ingested, meta, admin):
+    import zipfile
+
+    from pim.imports.parsers import check_xlsx_size
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("xl/worksheets/sheet1.xml", b"<row/>" * 2_000_000)  # 12 MB unpacked, tiny packed
+    content = buf.getvalue()
+    assert len(content) < 100_000
+    check_xlsx_size(content)  # within the default cap
+    with pytest.raises(ValueError, match="unpacks to more than"):
+        check_xlsx_size(content, limit=1024 * 1024)
+    with pytest.raises(ValueError, match="not a valid XLSX"):
+        check_xlsx_size(b"not a zip")
+    from pim.services.worklists import WorkListError
+
+    with pytest.raises(WorkListError, match="not a valid XLSX"):
+        create_work_list(session, meta, admin, file_name="bomb.xlsx", content=b"not a zip")

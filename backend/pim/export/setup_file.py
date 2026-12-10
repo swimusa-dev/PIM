@@ -568,11 +568,18 @@ def _write_report(wb: Workbook, user: CurrentUser, result: SetupFileResult, mode
 # ---------------------------------------------------------------------------------------------------
 # Writing cells
 # ---------------------------------------------------------------------------------------------------
+def _text_cell(c: Any) -> None:
+    """A PIM value that starts with "=" is text someone typed, never a formula to run when the file is opened."""
+    if c.data_type == "f":
+        c.data_type = "s"
+
+
 def _set_cell(ws: Worksheet, row: int, col: int, header: str, value: Any) -> None:
     c = ws.cell(row=row, column=col)
     if isinstance(value, datetime):
         value = value.date()
     c.value = value
+    _text_cell(c)
     if header == "Style Image" and isinstance(value, str) and value.startswith("http"):
         c.hyperlink = value
         c.style = "Hyperlink"
@@ -632,6 +639,8 @@ def build_setup_workbook(session: Session, meta: Metadata, user: CurrentUser, en
         group_row = any(groups)
     if group_row:
         ws.append(groups)
+        for c in ws[1]:
+            _text_cell(c)
         start = 1
         for i in range(2, len(groups) + 2):
             if i == len(groups) + 1 or groups[i - 1] != groups[start - 1]:
@@ -645,6 +654,7 @@ def build_setup_workbook(session: Session, meta: Metadata, user: CurrentUser, en
     ws.append([c.header for c in columns])
     header_row = 2 if group_row else 1
     for c in ws[header_row]:
+        _text_cell(c)
         c.font = Font(bold=True)
         c.alignment = Alignment(wrap_text=True, vertical="center")
         if not group_row:

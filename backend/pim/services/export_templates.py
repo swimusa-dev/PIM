@@ -320,6 +320,9 @@ def gap_analysis(session: Session, meta: Metadata, user: CurrentUser, spec: Temp
     }
 
 
+_FORMULA_START = re.compile(r"^[=@]|^[+-](?![0-9.\s]|$)|^[\t\r]")
+
+
 def _csv_value(v: Any) -> str:
     if v is None:
         return ""
@@ -327,7 +330,12 @@ def _csv_value(v: Any) -> str:
         return v.date().isoformat()
     if isinstance(v, date):
         return v.isoformat()
-    return str(v)
+    text = str(v)
+    if _FORMULA_START.match(text):
+        # Excel runs a CSV cell that starts with = @ + or - as a formula. A leading apostrophe keeps it as text.
+        # Plain signed numbers such as -3 or +2.5 are left alone.
+        return "'" + text
+    return text
 
 
 def build_csv(session: Session, meta: Metadata, user: CurrentUser, spec: TemplateSpec, ents: list[ProductEntity], title: str) -> SetupFileResult:
