@@ -343,7 +343,7 @@ def build_csv(session: Session, meta: Metadata, user: CurrentUser, spec: Templat
     ctx = _load(session, meta, user, ents, spec.columns)
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow([c.header for c in spec.columns])
+    w.writerow([_csv_value(c.header) for c in spec.columns])
     from pim.export.setup_file import RowReport
 
     reports: list[RowReport] = []
