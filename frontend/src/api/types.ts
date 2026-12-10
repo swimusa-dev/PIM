@@ -1915,6 +1915,7 @@ export interface ExportTemplateColumn {
   required: boolean;
   attribute_code?: string | null;
   matched_by?: string;
+  suggested?: string[]; // client only: the source chain proposed when the column was read from a file
 }
 
 export interface ExportTemplateSpec {

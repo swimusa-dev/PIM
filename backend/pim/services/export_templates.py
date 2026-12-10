@@ -34,7 +34,7 @@ from pim.export.setup_file import (
     normalize_header,
     row_values,
 )
-from pim.models import ExportTemplate, ProductEntity
+from pim.models import AssetLink, ExportTemplate, ProductEntity, ProductValue
 from pim.models._common import utcnow
 from pim.services.metadata import Metadata
 from pim.services.readiness import compute_readiness
@@ -262,8 +262,27 @@ def gap_analysis(session: Session, meta: Metadata, user: CurrentUser, spec: Temp
     per_column: dict[str, dict] = {}
     if spec.kind == "channel":
         ch = meta.channels[spec.channel_code]  # type: ignore[index]
+        # Preload everything compute_readiness needs in a few queries (the same shape as readiness.refresh_snapshots),
+        # so a list of thousands does not cost four queries per row.
+        ids = [e.id for e in ents]
+        styles = {s.id: s for s in session.execute(select(ProductEntity).where(
+            ProductEntity.id.in_({e.parent_id for e in ents if e.parent_id}))).scalars()} if ents else {}
+        values: dict[str, dict[tuple[str, str], ProductValue]] = {}
+        if ids:
+            for pv in session.execute(select(ProductValue).where(ProductValue.entity_id.in_(ids + list(styles)))).scalars():
+                values.setdefault(pv.entity_id, {})[(pv.attribute_code, pv.channel_code)] = pv
+        links: dict[str, list[AssetLink]] = {}
+        if ids:
+            for lnk in session.execute(select(AssetLink).where(AssetLink.entity_id.in_(ids), AssetLink.status == "confirmed")).scalars():
+                links.setdefault(lnk.entity_id, []).append(lnk)
+        from pim.services.relationships import broken_links
+
+        broken = broken_links(session, ids)
         for ent in ents:
-            r = compute_readiness(session, meta, ent, ch)
+            style = styles.get(ent.parent_id or "")
+            merged = dict(values.get(style.id, {}) if style else {})
+            merged.update(values.get(ent.id, {}))
+            r = compute_readiness(session, meta, ent, ch, merged, style, links.get(ent.id, []), broken.get(ent.id, []))
             missing = []
             for code in r.missing_attributes:
                 attr = meta.attributes.get(code)

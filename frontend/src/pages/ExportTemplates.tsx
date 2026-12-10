@@ -57,7 +57,8 @@ function SourceSelect({ value, sources, onChange }: { value: string; sources: Ex
 }
 
 function Editor({ initial, sources, onSaved, onCancel }: { initial: Draft; sources: ExportSource[]; onSaved: () => void; onCancel: () => void }) {
-  const [draft, setDraft] = useState<Draft>(initial);
+  // Each column keeps its suggested source chain, so picking the suggestion back restores its fallbacks after reorders.
+  const [draft, setDraft] = useState<Draft>(() => ({ ...initial, columns: initial.columns.map((c) => ({ ...c, suggested: c.sources })) }));
   const toast = useToast();
   const save = useMutation({
     mutationFn: () => {
@@ -133,7 +134,7 @@ function Editor({ initial, sources, onSaved, onCancel }: { initial: Draft; sourc
                   <SourceSelect
                     value={c.sources[0] ?? ""}
                     sources={sources}
-                    onChange={(s) => setCol(i, { sources: s ? (s === initial.columns[i]?.sources[0] ? initial.columns[i].sources : [s]) : [], required: !!s && c.required })}
+                    onChange={(s) => setCol(i, { sources: s ? (s === c.suggested?.[0] ? c.suggested : [s]) : [], required: !!s && c.required })}
                   />
                   {c.sources.length > 1 && <div className="faint small">then {c.sources.slice(1).join(", ")}</div>}
                 </td>

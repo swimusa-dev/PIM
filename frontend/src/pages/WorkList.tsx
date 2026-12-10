@@ -1,7 +1,7 @@
 // Simplified workflow (2026-12-10), stages 2 to 4 of a work list: review every field in one grid, pick an export
 // template to see the gaps highlighted, fill them in place, then export with that template.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, channelApi, type FileDownload } from "../api/client";
@@ -178,10 +178,13 @@ export function WorkListPage() {
   const [newName, setNewName] = useState("");
   const downloadUrl = useObjectUrl(exportResult);
 
-  // Remember the template the list was last worked with.
+  // Start on the template the list was last worked with, once; the user can clear the picker afterwards.
+  const appliedSaved = useRef(false);
   useEffect(() => {
-    if (wl.data?.template_id && !templateId) setTemplateId(wl.data.template_id);
-  }, [wl.data?.template_id, templateId]);
+    if (appliedSaved.current || !wl.data) return;
+    appliedSaved.current = true;
+    if (wl.data.template_id) setTemplateId(wl.data.template_id);
+  }, [wl.data]);
 
   const template: ExportTemplateSpec | undefined = useMemo(
     () => templates.data?.find((t) => t.id === templateId),

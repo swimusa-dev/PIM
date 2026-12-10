@@ -417,7 +417,7 @@ def clear_value(session: Session, meta: Metadata, user: CurrentUser, entity: Pro
     group = meta.groups.get(attr.group_code)
     if attr.is_erp or (group and group.read_only):
         return WriteOutcome(attr.code, "rejected", "ERP values cannot be cleared in the PIM")
-    if not user.can_approve_group(attr.group_code):
+    if not user.can_edit_group(attr.group_code) or (not get_settings().auto_approve_edits and not user.can_approve_group(attr.group_code)):
         return WriteOutcome(attr.code, "rejected", "Clearing a value requires Approve rights")
     pv = session.execute(select(ProductValue).where(
         ProductValue.entity_id == entity.id, ProductValue.attribute_code == attr.code, ProductValue.channel_code == channel

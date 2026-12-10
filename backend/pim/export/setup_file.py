@@ -625,7 +625,8 @@ def build_setup_workbook(session: Session, meta: Metadata, user: CurrentUser, en
     ctx = _load(session, meta, user, ents, columns)
     wb = Workbook()
     ws = wb.active
-    ws.title = sheet_title[:31] or "Sheet1"
+    # Excel forbids \ / ? * [ ] : in a sheet name and caps it at 31 characters.
+    ws.title = re.sub(r"\s+", " ", re.sub(r"[\\/?*\[\]:]+", " ", sheet_title)).strip()[:31] or "Sheet1"
     groups = [c.group for c in columns]
     if group_row is None:
         group_row = any(groups)

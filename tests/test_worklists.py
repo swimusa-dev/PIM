@@ -233,3 +233,37 @@ def test_work_list_api_end_to_end(session, ingested, meta, admin, auto_approve):
     assert session.get(ExportTemplate, saved.json()["id"]).enabled is False
     assert client.delete(f"/api/worklists/{wl['id']}", headers=ADMIN).status_code == 204
     assert session.get(WorkList, wl["id"]) is None
+
+
+def test_review_fixes_sheet_title_color_header_sku_fallback_and_first_row_note(session, ingested, meta, admin, auto_approve):
+    from pim.models import IdentifierAlias
+    from pim.services.export_templates import export_file
+
+    # a template name with characters Excel forbids in a sheet name still exports
+    row = save_template(session, meta, admin, {"name": "Nordstrom / Spring: [A]", "columns": [{"header": "Style #", "sources": ["entity:style_number"]}]})
+    session.commit()
+    fvp = _sc(session, "200809", "FVP")
+    result = export_file(session, meta, admin, get_template(session, meta, row.id), [fvp], "x")
+    assert load_workbook(io.BytesIO(result.content)).sheetnames[0] == "Nordstrom Spring A"
+    # an explicit Color Code column wins over a Color column that comes first
+    k = detect_key_columns(["Style #", "Color", "Color Code"])
+    assert k.color == "Color Code"
+    assert detect_key_columns(["Style #", "Colour"]).color == "Colour"
+    # a SKU missing from the alias table still resolves through the entity column
+    session.execute(IdentifierAlias.__table__.delete().where(IdentifierAlias.alias_type == "sku"))
+    wl = create_work_list(session, meta, admin, text="200811-WLY-OS")
+    assert len(wl.entity_ids) == 1
+    # differing style-level values on later rows of the same style are reported, not silently dropped
+    content = _xlsx(["Style #", "Color Code", "Product name"], [["200809", "FVP", "Skylar Top"], ["200809", "ECB", "Skylar Bralette"]])
+    wl = create_work_list(session, meta, admin, file_name="drop.xlsx", content=content)
+    col = wl.loaded_columns[0]
+    assert col["written"] == 1 and col["rejected"] == 1 and "first row" in col["reasons"][0]
+
+
+def test_clear_value_follows_auto_approval(session, ingested, meta, merch, auto_approve):
+    from pim.services.values import clear_value
+
+    merch.data_rights["style_details"] = "edit"
+    sc = _sc(session, "200809", "FVP")
+    assert set_value(session, meta, merch, sc, meta.attributes["customer_color_name"], "Festival Pink").outcome == "approved"
+    assert clear_value(session, meta, merch, sc, meta.attributes["customer_color_name"]).outcome == "approved"

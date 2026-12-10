@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from pim.auth.identity import CurrentUser
@@ -25,7 +25,8 @@ from pim.services.readiness import refresh_snapshots
 from pim.services.values import new_change_set, set_value
 
 STYLE_HEADERS = {"style", "style #", "style#", "style number", "style no", "style no.", "style_number", "stylenumber", "style code"}
-COLOR_HEADERS = {"color code", "color_code", "colorcode", "colour code", "color cd", "clr code", "color"}
+COLOR_HEADERS = {"color code", "color_code", "colorcode", "colour code", "color cd", "clr code"}
+LOOSE_COLOR_HEADERS = {"color", "colour"}  # used only when no explicit color code column exists
 UPC_HEADERS = {"upc", "upc code", "upc #", "gtin", "ean", "barcode", "bar code", "upc/ean"}
 SKU_HEADERS = {"sku", "sku #", "sku number", "variant sku", "sku code", "item", "item number"}
 STYLE_COLOR_HEADERS = {"style color", "style-color", "style_color", "style/color", "parent sku", "stylecolor", "style color code"}
@@ -84,7 +85,9 @@ class _Lookup:
             col = ProductEntity.sku
         else:
             return
-        for e in self.session.execute(select(ProductEntity).where(col.in_(list(missing)))).scalars():
+        # Stored SKUs keep their dashes, so compare on the normalized form on both sides.
+        for e in self.session.execute(select(ProductEntity).where(col.isnot(None),
+                                                                  func.upper(func.regexp_replace(col, "[^A-Za-z0-9]", "", "g")).in_(list(missing)))).scalars():
             lifted = self._keep(self._lift(e))
             if lifted:
                 table.setdefault(normalize_identifier(getattr(e, alias_type)), []).append(lifted)
@@ -159,6 +162,8 @@ def detect_key_columns(headers: list[str]) -> KeyColumns:
             k.sku = h
         elif n in STYLE_COLOR_HEADERS and not k.style_color:
             k.style_color = h
+    if k.style and not k.color:
+        k.color = next((h for h in headers if normalize_header(h) in LOOSE_COLOR_HEADERS), None)
     if not k.any and len(headers) == 1:
         k.free = headers[0]
     return k
@@ -288,10 +293,12 @@ def load_values(session: Session, meta: Metadata, user: CurrentUser, parsed: Par
         return [], 0, None
     cs = new_change_set(session, "import", user.email, description, source_ref=source_ref)
     counts = {h: {"header": h, "attribute_code": code, "written": 0, "unchanged": 0, "rejected": 0, "reasons": []} for h, code in mapping.items()}
+    first_row_note = "style-level field: the first row of each style sets it; later rows of that style with a different value were ignored"
     rows_by_line = {i: r for i, r in enumerate(parsed.rows[:MAX_LINES], start=parsed.data_start_row)}
     touched: dict[str, ProductEntity] = {}
     styles: dict[str, ProductEntity] = {}
     written_styles: set[tuple[str, str]] = set()
+    style_values: dict[tuple[str, str], str] = {}
     total = 0
     for res in resolutions:
         row = rows_by_line.get(res.line)
@@ -308,12 +315,20 @@ def load_values(session: Session, meta: Metadata, user: CurrentUser, parsed: Par
                 targets = res.entities
             elif attr.level == "style":
                 for e in res.entities:
-                    if e.parent_id and (e.parent_id, code) not in written_styles:
-                        st = styles.get(e.parent_id) or session.get(ProductEntity, e.parent_id)
-                        if st is not None:
-                            styles[e.parent_id] = st
-                            targets.append(st)
-                            written_styles.add((e.parent_id, code))
+                    if not e.parent_id:
+                        continue
+                    if (e.parent_id, code) in written_styles:
+                        if style_values.get((e.parent_id, code)) != raw:
+                            c["rejected"] += 1
+                            if first_row_note not in c["reasons"]:
+                                c["reasons"].append(first_row_note)
+                        continue
+                    st = styles.get(e.parent_id) or session.get(ProductEntity, e.parent_id)
+                    if st is not None:
+                        styles[e.parent_id] = st
+                        targets.append(st)
+                        written_styles.add((e.parent_id, code))
+                        style_values[(e.parent_id, code)] = raw
             else:
                 c["rejected"] += 1
                 if "size-level attribute; load it with a SKU import" not in c["reasons"]:
