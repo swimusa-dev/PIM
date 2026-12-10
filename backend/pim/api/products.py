@@ -77,10 +77,10 @@ def product_detail(entity_id: str, channel_code: str | None = None, channel: str
     ent = _entity_or_404(session, entity_id, user)
     channel_code = channel_code or channel
     groups = []
-    for g in meta.groups_for_family(ent.family_code):
+    for g in meta.groups_for_product_page(ent.family_code):  # every group, family first, so any field can be edited here
         if not user.can_view_group(g.code):
             continue
-        attrs = [a for a in sorted(g.attributes, key=lambda a: (a.sort_order, a.code)) if a.status != "deprecated" or True]
+        attrs = [a for a in sorted(g.attributes, key=lambda a: (a.sort_order, a.code)) if a.status != "deprecated"]
         attrs = [a for a in attrs if a.level in ("style", "style_color", "sku")]
         if attrs:
             groups.append({"group": group_out(g), "attributes": [attribute_out(a) for a in attrs]})

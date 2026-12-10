@@ -58,6 +58,14 @@ class Metadata:
         codes = [fg.group_code for fg in sorted(fam.groups, key=lambda x: x.sort_order)]
         return [self.groups[c] for c in codes if c in self.groups]
 
+    def groups_for_product_page(self, family_code: str | None) -> list[AttributeGroup]:
+        """Every group, for the product page: the family's groups first in their family order, then the rest by
+        sort order. A product with no family, or a family with no groups linked, still shows every field, so a
+        person can edit whatever the product needs (owner ask, 2026-12-10)."""
+        first = self.groups_for_family(family_code)
+        seen = {g.code for g in first}
+        return first + [g for g in sorted(self.groups.values(), key=lambda g: (g.sort_order, g.code)) if g.code not in seen]
+
     def attributes_for_family(self, family_code: str | None, level: str | None = None) -> list[AttributeDefinition]:
         out: list[AttributeDefinition] = []
         for g in self.groups_for_family(family_code):

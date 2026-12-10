@@ -108,3 +108,26 @@ def test_package_via_csv_snapshot(client, session):
     assert up["status"] == "ready" and up["snapshot_at"]
     assert client.get(f"/api/packages/{created['id']}", headers=ADMIN).json()["summary"]["skipped"]
     assert client.post("/api/packages", json={"channel_code": "shopify-vitamina", "selection": {}, "snapshot": {"mode": "csv_upload"}}, headers=VIEWER).status_code == 403
+
+
+def test_product_page_shows_every_group_whatever_the_family(client, session, meta):
+    # Owner ask (2026-12-10): a product page lists every attribute group so any field can be edited there, even when
+    # the product's family links no groups or the product has no family at all.
+    eid = session.execute(select(ProductEntity.id).where(ProductEntity.level == "style")).scalars().first()
+    ent = session.get(ProductEntity, eid)
+    ent.family_code = None
+    session.commit()
+    detail = client.get(f"/api/products/{eid}", headers=ADMIN).json()
+    shown = [g["group"]["code"] for g in detail["groups"]]
+    rights = client.get("/api/me", headers=ADMIN).json()["data_rights"]
+    every = sorted(g.code for g in meta.groups.values() if rights.get(g.code, rights.get("*", "none")) != "none"
+                   and any(a.level in ("style", "style_color", "sku") and a.status != "deprecated" for a in g.attributes))
+    assert sorted(shown) == every
+    # a family's own groups come first, in the family's order, then the rest
+    fam = next(f for f in meta.families.values() if f.groups)
+    ent.family_code = fam.code
+    session.commit()
+    detail = client.get(f"/api/products/{eid}", headers=ADMIN).json()
+    shown = [g["group"]["code"] for g in detail["groups"]]
+    fam_groups = [c for c in (fg.group_code for fg in sorted(fam.groups, key=lambda x: x.sort_order)) if c in shown]
+    assert shown[: len(fam_groups)] == fam_groups and sorted(shown) == every
