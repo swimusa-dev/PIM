@@ -11,7 +11,7 @@ import { Badge, Dialog, ErrorBox, Spinner, useToast } from "../components/Common
 import { formatDate } from "../lib/format";
 import { ProductGridPage } from "./ProductGrid";
 
-const KIND_LABEL: Record<string, string> = { setup_file: "Built in", channel: "Channel", saved: "Saved template" };
+const KIND_LABEL: Record<string, string> = { setup_file: "Built in", master_file: "Built in", channel: "Channel", saved: "Saved template" };
 
 function useObjectUrl(result: FileDownload | undefined): string | undefined {
   const [url, setUrl] = useState<string>();
@@ -335,7 +335,8 @@ export function WorkListPage() {
             <select value={templateId} onChange={(e) => chooseTemplate(e.target.value)} style={{ minWidth: 260 }}>
               <option value="">Pick a template to see the gaps</option>
               {(["setup_file", "saved", "channel"] as const).map((kind) => {
-                const group = (templates.data ?? []).filter((t) => t.kind === kind);
+                // The built-in group holds both the setup file and the Master File.
+                const group = (templates.data ?? []).filter((t) => t.kind === kind || (kind === "setup_file" && t.kind === "master_file"));
                 if (!group.length) return null;
                 return (
                   <optgroup key={kind} label={KIND_LABEL[kind]}>
