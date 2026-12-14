@@ -102,6 +102,7 @@ attributes:
 
   # ---- Merch -----------------------------------------------------------------------------------
   - {code: ecomm_launch_date, label: Ecomm launch date, data_type: date, level: style_color, group_code: merch, source_of_truth: pim, status: confirmed, owner_role: product_merch, help_text: "Drives the New style-color launch workflow (DM-07, DM-10)."}
+  - {code: is_new, label: "New?", data_type: boolean, level: style_color, group_code: merch, source_of_truth: pim, status: confirmed, owner_role: product_merch, help_text: "YES for a style-color that is new this season. The NEW? column of the Product Information Master File."}
   - {code: merch_segment, label: Merchandising segment, data_type: single_select, level: style, group_code: merch, source_of_truth: pim, status: proposed, option_list_code: merch_segment, help_text: "Segments that live in Brand Name today (RBAC-04)."}
   - {code: merch_notes, label: Merch notes, data_type: rich_text, level: style_color, group_code: merch, source_of_truth: pim, status: proposed}
   - {code: collection, label: Collection, data_type: text, level: style, group_code: merch, source_of_truth: pim, status: proposed, validation: {max_length: 80}}

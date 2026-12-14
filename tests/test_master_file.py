@@ -77,7 +77,7 @@ def test_one_row_per_sku_in_size_order(session, ingested, meta, admin):
     assert r3["Body Type"] is None  # no PIM attribute yet
     report = wb["PIM Export Report"]
     text = "\n".join(str(c.value) for row in report.iter_rows() for c in row if c.value)
-    assert "Master File" in text and "NEW?" in text and "is_new" in text
+    assert "Master File" in text and "Body Type" in text
 
 
 def test_cost_only_for_cost_roles(session, ingested, meta, viewer):
@@ -102,7 +102,7 @@ def test_gap_analysis_rolls_sku_rows_up_to_the_style_color(session, ingested, me
 
 def test_missing_attributes_name_the_structural_gaps(meta):
     gaps = master_missing_attributes(meta)
-    assert gaps == {"NEW?": ["is_new"]}  # every Style Master column has an attribute (D-21)
+    assert gaps == {}  # every column has an attribute: the 42 Style Master fields (D-21) and NEW?
     assert "Silhouette" not in gaps and "Division Name" not in gaps  # these have a PIM attribute behind them
 
 
@@ -132,7 +132,7 @@ def test_full_style_master_fields_load_and_export(session, meta, admin, tmp_path
     meta = load_metadata(session)
     assert sum(1 for a in meta.attributes.values() if a.erp_column and a.code.startswith("erp_")
                and a.code[4:] in {"division_code", "yplm_content_4", "upf_rating"}) == 3
-    assert not master_missing_attributes(meta) or set(master_missing_attributes(meta)) == {"NEW?"}
+    assert master_missing_attributes(meta) == {}
     fvp = _sc(session, "200809", "FVP")
     ws = load_workbook(io.BytesIO(build_master_workbook(session, meta, admin, [fvp]).content))["Sheet1"]
     h = {c.value: c.column for c in ws[2]}
@@ -140,3 +140,15 @@ def test_full_style_master_fields_load_and_export(session, meta, admin, tmp_path
                                                 "Color NRF", "Print Placement", "YPLMContent1", "Frame")}
     assert got == {"Division Cd": "VA", "Sub Division Cd": "VACORE", "Body Type": "BRALETTE", "Silhouette Cd": "BRL",
                    "Color NRF": "650", "Print Placement": "ALLOVER", "YPLMContent1": "82% RECYCLED NYLON", "Frame": None}
+
+
+def test_new_is_a_yes_no_field(session, ingested, meta, admin):
+    fvp, ecb = _sc(session, "200809", "FVP"), _sc(session, "200809", "ECB")
+    attr = meta.attributes["is_new"]
+    assert attr.data_type == "boolean" and attr.level == "style_color"
+    set_value(session, meta, admin, fvp, attr, "YES")
+    set_value(session, meta, admin, ecb, attr, "no")
+    assert set_value(session, meta, admin, ecb, attr, "maybe").outcome == "rejected"
+    ws = load_workbook(io.BytesIO(build_master_workbook(session, meta, admin, [fvp, ecb]).content))["Sheet1"]
+    col = [c.value for c in ws[2]].index("NEW?") + 1
+    assert [ws.cell(r, col).value for r in range(3, ws.max_row + 1)] == ["YES", "YES", "YES", "NO", "NO"]

@@ -310,6 +310,8 @@ def _set(ws, row: int, col: int, header: str, value: Any) -> None:  # noqa: ANN0
         value = value.date()
     if header in TEXT_HEADERS and value is not None and not isinstance(value, str):
         value = str(int(value)) if isinstance(value, float) and value.is_integer() else str(value)
+    if header == "NEW?" and value in ("Yes", "No"):
+        value = value.upper()  # the Master File writes YES / NO
     c.value = value
     if c.data_type == "f":
         c.data_type = "s"

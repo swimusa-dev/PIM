@@ -27,7 +27,7 @@ It appears in every work list's template picker under **Built in** and on **Expo
 | PIM has a home for it | SKU, Ghost Flat Image, Style Master UPC, WHSL Delivery Date, Ecomm Launch Date, Care Instructions, Division Name, Sub Division Name, Style Description, Style Number, Color Code, Color Name, Style Master Size, Country of Origin, Weight in grams, Standard Cost USD, Retail MSRP USD, Brand Name, Material Claim, Style Content Desc, Inseam, Front Rise, Back Rise, CFL Length, HPS Length, Strap Length, Fit Details, Product Description, Secondary Description, Sustainability, Goes Great With, You May Also Like | 32 |
 | Filled by a stand-in until the Style Master field is loaded | see the table below | 13 |
 | Full Style Master fields added on 2026-12-14 (D-21): filled once the Style Master carries them | listed below | 42 |
-| No PIM home: blank on every row | NEW? | 1 |
+| NEW?: a YES/NO field the team sets (added 2026-12-14) | NEW? | 1 |
 
 "Has a home" means the PIM can export it, not that every product has the value. Product Description, the six
 measurements, Fit Details, Secondary Description and Sustainability are filled by the team; run the gap analysis on
@@ -72,9 +72,10 @@ they could not be checked against Databricks from this session. After the first 
 every product means the view has no column by that name: add the view's name to `STYLE_MASTER_ALIASES`, or point the
 ingest at the table that holds them.
 
-### No PIM home yet
+### NEW?
 
-NEW? (`is_new`). See question 3.
+`is_new` ("New?", Merch group, per style-color, YES/NO). The team sets it in the grid or by upload (YES, Y, NO, N,
+true, false); the Master File writes YES or NO, and blank where nobody set it. It is not derived from Style status.
 
 ## Open questions for the owner
 
@@ -83,8 +84,7 @@ NEW? (`is_new`). See question 3.
    view has the columns. Databricks could not be queried from this session to check.
 2. **YPLMContent1 to 4 and D-08.** D-21 keeps these four PLM columns as export-only ERP fields; every other `yplm*`
    column is still dropped, and ERP Style Content Desc still wins for fiber content.
-3. **NEW?** has no definition. Options: a Yes/No the team sets, or derived from Style status
-   ("Repeat Body / New Color" and similar). Which values count as new?
+3. **NEW?** is a YES/NO field the team sets. Say if it should instead be derived from Style status.
 4. **Ghost flat images.** The PIM has no ghost flat shot type. The template takes the first confirmed Flat lay image,
    then the first Front image. Confirm that, or add a `ghost_flat` shot type and an Air filename or tag rule for it.
 5. **SKU formula vs the ERP SKU.** The formula gives `200810-ECB-XS/S`; Blue Cherry's SKU for that row is
