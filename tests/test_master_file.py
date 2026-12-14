@@ -77,7 +77,7 @@ def test_one_row_per_sku_in_size_order(session, ingested, meta, admin):
     assert r3["Body Type"] is None  # no PIM attribute yet
     report = wb["PIM Export Report"]
     text = "\n".join(str(c.value) for row in report.iter_rows() for c in row if c.value)
-    assert "Master File" in text and "Body Type" in text and "erp_body_type" in text
+    assert "Master File" in text and "NEW?" in text and "is_new" in text
 
 
 def test_cost_only_for_cost_roles(session, ingested, meta, viewer):
@@ -102,5 +102,41 @@ def test_gap_analysis_rolls_sku_rows_up_to_the_style_color(session, ingested, me
 
 def test_missing_attributes_name_the_structural_gaps(meta):
     gaps = master_missing_attributes(meta)
-    assert gaps["Body Type"] == ["erp_body_type"] and gaps["NEW?"] == ["is_new"]
+    assert gaps == {"NEW?": ["is_new"]}  # every Style Master column has an attribute (D-21)
     assert "Silhouette" not in gaps and "Division Name" not in gaps  # these have a PIM attribute behind them
+
+
+def test_full_style_master_fields_load_and_export(session, meta, admin, tmp_path):
+    """D-21: the 42 Full Style Master fields load from the Style Master (Master File headers or _code spellings,
+    YPLMContent1 to 4 included) and fill the Master File's columns."""
+    import csv
+
+    from conftest import FIXTURES
+    from pim.adapters.bluecherry_source import CsvStyleMasterSource
+    from pim.services.ingest import run_style_master_ingest
+    from pim.services.metadata import invalidate, load_metadata
+
+    with (FIXTURES / "style_master_sample.csv").open(encoding="utf-8-sig") as fh:
+        rows = list(csv.DictReader(fh))
+    extra = {"Division Cd": "VA", "Sub Division Code": "VACORE", "Body Type": "BRALETTE", "Silhouette Cd": "BRL",
+             "Color NRF": "650", "Print Placement": "ALLOVER", "YPLMContent1": "82% RECYCLED NYLON"}
+    path = tmp_path / "sm.csv"
+    with path.open("w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=[*rows[0].keys(), *extra])
+        w.writeheader()
+        for r in rows:
+            w.writerow({**r, **extra})
+    run_style_master_ingest(session, CsvStyleMasterSource(path), requested_by="test", launch_workflows=False)
+    session.commit()
+    invalidate()
+    meta = load_metadata(session)
+    assert sum(1 for a in meta.attributes.values() if a.erp_column and a.code.startswith("erp_")
+               and a.code[4:] in {"division_code", "yplm_content_4", "upf_rating"}) == 3
+    assert not master_missing_attributes(meta) or set(master_missing_attributes(meta)) == {"NEW?"}
+    fvp = _sc(session, "200809", "FVP")
+    ws = load_workbook(io.BytesIO(build_master_workbook(session, meta, admin, [fvp]).content))["Sheet1"]
+    h = {c.value: c.column for c in ws[2]}
+    got = {k: ws.cell(3, h[k]).value for k in ("Division Cd", "Sub Division Cd", "Body Type", "Silhouette Cd",
+                                                "Color NRF", "Print Placement", "YPLMContent1", "Frame")}
+    assert got == {"Division Cd": "VA", "Sub Division Cd": "VACORE", "Body Type": "BRALETTE", "Silhouette Cd": "BRL",
+                   "Color NRF": "650", "Print Placement": "ALLOVER", "YPLMContent1": "82% RECYCLED NYLON", "Frame": None}

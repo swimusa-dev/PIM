@@ -26,7 +26,8 @@ It appears in every work list's template picker under **Built in** and on **Expo
 |---|---|---|
 | PIM has a home for it | SKU, Ghost Flat Image, Style Master UPC, WHSL Delivery Date, Ecomm Launch Date, Care Instructions, Division Name, Sub Division Name, Style Description, Style Number, Color Code, Color Name, Style Master Size, Country of Origin, Weight in grams, Standard Cost USD, Retail MSRP USD, Brand Name, Material Claim, Style Content Desc, Inseam, Front Rise, Back Rise, CFL Length, HPS Length, Strap Length, Fit Details, Product Description, Secondary Description, Sustainability, Goes Great With, You May Also Like | 32 |
 | Filled by a stand-in until the Style Master field is loaded | see the table below | 13 |
-| No PIM home: blank on every row | NEW?, plus 42 Full Style Master fields listed below | 43 |
+| Full Style Master fields added on 2026-12-14 (D-21): filled once the Style Master carries them | listed below | 42 |
+| No PIM home: blank on every row | NEW? | 1 |
 
 "Has a home" means the PIM can export it, not that every product has the value. Product Description, the six
 measurements, Fit Details, Secondary Description and Sustainability are filled by the team; run the gap analysis on
@@ -50,28 +51,38 @@ a work list to see which products are missing them.
 | Print Category | Print record's category | Belongs to the Print reference record (D-17) |
 | Bottom Coverage | PIM Coverage list | PIM option labels |
 
-### No PIM home yet (attribute code the template already looks for)
+### Full Style Master fields added (D-21)
 
-NEW? (`is_new`), Division Cd, Sub Division Cd, Style Ref Desc, Color NRF, Size Class, Size Range Cd, Brand Code,
-Product Category Code, Product Category, Body Type Code, Body Type, Construction Code, Construction, Silhouette Cd,
-Fabric Type Cd, Fabric Type, Group Name Cd, Prod Type Cd, Sub Silhouette Cd, Sub Silhouette, Frame Cd, Frame,
-Strap Construction, Bra Construction, Body Construction, Sleeve Length, Garment Back Type, Hardware, Sheerness Level,
-UPF Rating, Liability Cd, Sub Brand, Sub Brand Sum, Foil Category, Origin Season, Print Placement, Segment Cd,
-Style Content Code, YPLMContent1 to YPLMContent4. The codes are `erp_` plus the header in snake case (for example
-`erp_body_type`, `erp_silhouette_code`, `erp_yplm_content_1`).
+Division Cd, Sub Division Cd, Style Ref Desc, Color NRF, Size Class, Size Range Cd, Brand Code, Product Category Code,
+Product Category, Body Type Code, Body Type, Construction Code, Construction, Silhouette Cd, Fabric Type Cd,
+Fabric Type, Group Name Cd, Prod Type Cd, Sub Silhouette Cd, Sub Silhouette, Frame Cd, Frame, Strap Construction,
+Bra Construction, Body Construction, Sleeve Length, Garment Back Type, Hardware, Sheerness Level, UPF Rating,
+Liability Cd, Sub Brand, Sub Brand Sum, Foil Category, Origin Season, Print Placement, Segment Cd, Style Content Code,
+YPLMContent1 to YPLMContent4.
 
-The template already points at these codes. Once each attribute is added to `seeds/attributes.yml` with the Style
-Master column as `erp_column`, the ingest loads it and the column fills with no template change. Under D-20 a
-confirmed upload can also fill any of them where Blue Cherry is blank.
+Each is an ERP attribute (`erp_` plus the header in snake case, `_cd` written `_code`, for example `erp_body_type`,
+`erp_silhouette_code`, `erp_yplm_content_1`) in the ERP group: read-only, text, loaded by the Style Master ingest.
+The ingest accepts the Master File header (`Division Cd`), the `_code` spelling and the attribute's own column name
+(`bluecherry_source.STYLE_MASTER_ALIASES`). Color NRF, Foil Category, Print Placement, Style Content Code and the YPLM
+content fields are per style-color; the rest are per style. Where Blue Cherry is blank, a confirmed upload can fill
+them (D-20).
+
+**They fill only if the Style Master view the PIM reads has these columns.** The names were taken from the Master File;
+they could not be checked against Databricks from this session. After the first ingest, any field still blank for
+every product means the view has no column by that name: add the view's name to `STYLE_MASTER_ALIASES`, or point the
+ingest at the table that holds them.
+
+### No PIM home yet
+
+NEW? (`is_new`). See question 3.
 
 ## Open questions for the owner
 
 1. **Which Style Master is "Full Style Master"?** The PIM ingests `vw_image_relay_export_style_master`. D-17 found it
-   holds no Vitamin A attribute data for several fields. The 42 missing fields need their exact column names and the
-   table or view that holds them. Databricks could not be queried from this session to check.
-2. **YPLMContent1 to 4 conflict with D-08.** The ingest drops every `yplm*` column on purpose (ERP wins over PLM). The
-   Master File asks for them. Either reverse D-08 for these four columns (export only, ERP still wins for Style Content
-   Desc) or drop them from the file.
+   holds no Vitamin A attribute data for several fields. The 42 fields are now attributes, but they fill only if that
+   view has the columns. Databricks could not be queried from this session to check.
+2. **YPLMContent1 to 4 and D-08.** D-21 keeps these four PLM columns as export-only ERP fields; every other `yplm*`
+   column is still dropped, and ERP Style Content Desc still wins for fiber content.
 3. **NEW?** has no definition. Options: a Yes/No the team sets, or derived from Style status
    ("Repeat Body / New Color" and similar). Which values count as new?
 4. **Ghost flat images.** The PIM has no ghost flat shot type. The template takes the first confirmed Flat lay image,

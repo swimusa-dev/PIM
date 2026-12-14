@@ -168,8 +168,9 @@ ERP-only). On an existing database, run the "[PIM] Bootstrap" job (or `python -m
 The built-in **Product Information Master File** template (`master_file`, `backend/pim/export/master_file.py`)
 produces the e-commerce master file: one row per SKU, the file's 88 columns in its own order, a source row above the
 headers (Formula, Air, Full Style Master, Product Info Setup File, Layer app), and the PIM Export Report sheet. Pick it
-in a work list to see the gaps (SKU rows roll up to the style-color) and download it. 43 of the 88 columns have no
-PIM attribute yet and come out blank; the template already names the attribute codes it will read once they exist.
+in a work list to see the gaps (SKU rows roll up to the style-color) and download it. The 42 Full Style Master fields
+it needs are ERP attributes loaded by the ingest (D-21); run the "[PIM] Bootstrap" job (or `python -m pim.cli seed`)
+after deploy to add them, then an ingest to fill them. NEW? is the one column with no PIM attribute yet.
 Coverage, stand-ins and open questions are in **[docs/master-file-gaps.md](docs/master-file-gaps.md)**.
 
 ## Where things stand
