@@ -163,6 +163,16 @@ ERP-only). On an existing database, run the "[PIM] Bootstrap" job (or `python -m
 `POST /api/setup-file/fill` (multipart `file`, `keep_file_values`); both return the .xlsx with a JSON summary in the
 `X-Setup-File-Summary` header.
 
+## Product Information Master File export
+
+The built-in **Product Information Master File** template (`master_file`, `backend/pim/export/master_file.py`)
+produces the e-commerce master file: one row per SKU, the file's 88 columns in its own order, a source row above the
+headers (Formula, Air, Full Style Master, Product Info Setup File, Layer app), and the PIM Export Report sheet. Pick it
+in a work list to see the gaps (SKU rows roll up to the style-color) and download it. The 42 Full Style Master fields
+it needs are ERP attributes loaded by the ingest (D-21); run the "[PIM] Bootstrap" job (or `python -m pim.cli seed`)
+after deploy to add them, then an ingest to fill them. NEW? is a YES/NO field (`is_new`) the team sets per style-color.
+Coverage, stand-ins and open questions are in **[docs/master-file-gaps.md](docs/master-file-gaps.md)**.
+
 ## Where things stand
 
 See **[docs/requirements-coverage.md](docs/requirements-coverage.md)** for the requirement-by-requirement status

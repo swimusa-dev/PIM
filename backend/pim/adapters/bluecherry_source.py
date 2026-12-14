@@ -7,7 +7,8 @@ Two implementations behind one interface:
 
 Both yield dicts with lower_snake_case keys. The hierarchy keys the app needs are: style_number, color_code, size,
 sku, upc. Everything else is mapped to attributes through AttributeDefinition.erp_column (metadata, not code).
-PLM columns (YPLM*) are ignored on purpose (D-08).
+PLM columns (YPLM*) are ignored on purpose (D-08), except YPLMContent1 to 4, which the Product Information Master
+File carries as export-only fields (D-21).
 """
 
 from __future__ import annotations
@@ -46,6 +47,52 @@ KEY_ALIASES = {
 }
 
 
+# Full Style Master fields the Product Information Master File carries (D-21). Canonical key -> accepted headers. The
+# canonical key is the attribute's erp_column; the Master File header (division_cd) and the _code spelling are accepted.
+STYLE_MASTER_ALIASES = {
+    "division_code": ["division_code", "division_cd"],
+    "sub_division_code": ["sub_division_code", "sub_division_cd", "subdivision_cd", "subdivision_code"],
+    "style_ref_desc": ["style_ref_desc", "style_ref_description", "style_reference_desc"],
+    "color_nrf": ["color_nrf", "color_nrf_code", "nrf_color"],
+    "size_class": ["size_class"],
+    "size_range_code": ["size_range_code", "size_range_cd"],
+    "brand_code": ["brand_code", "brand_cd"],
+    "product_category_code": ["product_category_code", "product_category_cd"],
+    "product_category": ["product_category"],
+    "body_type_code": ["body_type_code", "body_type_cd"],
+    "body_type": ["body_type"],
+    "construction_code": ["construction_code", "construction_cd"],
+    "construction": ["construction"],
+    "silhouette_code": ["silhouette_code", "silhouette_cd"],
+    "fabric_type_code": ["fabric_type_code", "fabric_type_cd"],
+    "fabric_type": ["fabric_type"],
+    "group_name_code": ["group_name_code", "group_name_cd"],
+    "prod_type_code": ["prod_type_code", "prod_type_cd"],
+    "sub_silhouette_code": ["sub_silhouette_code", "sub_silhouette_cd"],
+    "sub_silhouette": ["sub_silhouette"],
+    "frame_code": ["frame_code", "frame_cd"],
+    "frame": ["frame"],
+    "strap_construction": ["strap_construction"],
+    "bra_construction": ["bra_construction"],
+    "body_construction": ["body_construction"],
+    "sleeve_length": ["sleeve_length"],
+    "garment_back_type": ["garment_back_type"],
+    "hardware": ["hardware"],
+    "sheerness_level": ["sheerness_level"],
+    "upf_rating": ["upf_rating", "upf"],
+    "liability_code": ["liability_code", "liability_cd"],
+    "sub_brand": ["sub_brand"],
+    "sub_brand_sum": ["sub_brand_sum"],
+    "foil_category": ["foil_category"],
+    "origin_season": ["origin_season"],
+    "print_placement": ["print_placement"],
+    "segment_code": ["segment_code", "segment_cd"],
+    "style_content_code": ["style_content_code", "style_content_cd"],
+    **{f"yplm_content_{n}": [f"yplm_content_{n}", f"yplmcontent{n}", f"yplm_content{n}"] for n in range(1, 5)},
+}
+KEY_ALIASES.update(STYLE_MASTER_ALIASES)
+
+
 def normalize_header(h: str) -> str:
     return re.sub(r"[^a-z0-9#]+", "_", h.strip().lower()).strip("_")
 
@@ -64,7 +111,7 @@ def canonicalize(row: dict[str, Any]) -> dict[str, Any]:
     for k, v in normalized.items():
         if k not in taken and k not in out:
             if k.startswith("yplm"):
-                continue  # D-08: PLM is not a competing source
+                continue  # D-08: PLM is not a competing source (YPLMContent1 to 4 are kept above, D-21)
             out[k] = v
     return out
 

@@ -11,7 +11,7 @@ import type { ExportSource, ExportTemplateColumn, ExportTemplateSpec } from "../
 import { Badge, Confirm, Empty, ErrorBox, Spinner, useToast } from "../components/Common";
 import { formatDate } from "../lib/format";
 
-const KIND_LABEL: Record<string, string> = { setup_file: "Built in", channel: "Channel", saved: "Saved" };
+const KIND_LABEL: Record<string, string> = { setup_file: "Built in", master_file: "Built in", channel: "Channel", saved: "Saved" };
 
 interface Draft {
   id?: string;

@@ -3,6 +3,7 @@
 Three kinds sit side by side in one picker:
 
 * `setup_file`: the built-in VA Product Information Setup File (export.setup_file.COLUMNS).
+* `master_file`: the built-in Product Information Master File, one row per SKU (export.master_file.MASTER_COLUMNS).
 * `channel:<code>`: an enabled channel (Shopify, Nordstrom, Target+, Walmart). Gaps come from channel readiness;
   the file itself is produced by the channel's own export or package flow.
 * saved: an ExportTemplate row the team created from a file they were handed. Its columns use the same source
@@ -24,6 +25,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pim.auth.identity import CurrentUser
+from pim.export.master_file import MASTER_COLUMNS, MASTER_FILE_ID, build_master_workbook, gap_rows
 from pim.export.setup_file import (
     COLUMNS,
     Column,
@@ -67,7 +69,7 @@ _ENTITY_ALIASES: dict[str, str] = {
 @dataclass
 class TemplateSpec:
     id: str
-    kind: str  # setup_file | channel | saved
+    kind: str  # setup_file | master_file | channel | saved
     name: str
     columns: tuple[Column, ...] = ()
     channel_code: str | None = None
@@ -96,6 +98,12 @@ def _setup_spec() -> TemplateSpec:
                         description="The VA setup file layout: group row plus 32 field columns, with a PIM Export Report sheet.")
 
 
+def _master_spec() -> TemplateSpec:
+    return TemplateSpec(MASTER_FILE_ID, "master_file", "Product Information Master File", MASTER_COLUMNS,
+                        description="One row per SKU, 88 columns: Full Style Master, setup file fields, ghost flat image "
+                                    "and Layer cross-sell, with a PIM Export Report sheet.")
+
+
 def _channel_spec(meta: Metadata, code: str) -> TemplateSpec | None:
     ch = meta.channels.get(code)
     if ch is None or not ch.enabled:
@@ -112,7 +120,7 @@ def _saved_spec(row: ExportTemplate) -> TemplateSpec:
 
 
 def list_templates(session: Session, meta: Metadata) -> list[TemplateSpec]:
-    out = [_setup_spec()]
+    out = [_setup_spec(), _master_spec()]
     for code in sorted(meta.channels, key=lambda c: meta.channels[c].label):
         spec = _channel_spec(meta, code)
         if spec:
@@ -125,6 +133,8 @@ def list_templates(session: Session, meta: Metadata) -> list[TemplateSpec]:
 def get_template(session: Session, meta: Metadata, template_id: str) -> TemplateSpec | None:
     if template_id == SETUP_FILE_ID:
         return _setup_spec()
+    if template_id == MASTER_FILE_ID:
+        return _master_spec()
     if template_id.startswith(CHANNEL_PREFIX):
         return _channel_spec(meta, template_id[len(CHANNEL_PREFIX):])
     row = session.get(ExportTemplate, template_id)
@@ -295,6 +305,18 @@ def gap_analysis(session: Session, meta: Metadata, user: CurrentUser, spec: Temp
                 per_column.setdefault(header, {"header": header, "attribute_code": None, "missing": 0, "required": True})["missing"] += 1
             rows.append({"entity_id": ent.id, "style_number": ent.style_number, "color_code": ent.color_code, "label": ent.label,
                          "missing": missing, "eligible": r.eligible, "ready": r.ready, "reasons": r.reasons, "invalid": r.invalid})
+    elif spec.kind == "master_file":
+        # One row per SKU: a style-color has a gap in a column when any of its SKU rows would leave it blank.
+        for c in spec.columns:
+            if c.required:
+                per_column[c.header] = {"header": c.header, "attribute_code": c.attribute_code, "missing": 0, "required": True}
+        gaps = gap_rows(session, meta, user, ents, spec.columns)
+        for ent in ents:
+            missing = [{"header": c.header, "attribute_code": c.attribute_code} for c in gaps.get(ent.id, [])]
+            for m in missing:
+                per_column[m["header"]]["missing"] += 1
+            rows.append({"entity_id": ent.id, "style_number": ent.style_number, "color_code": ent.color_code, "label": ent.label,
+                         "missing": missing, "eligible": True, "ready": not missing, "reasons": [], "invalid": []})
     else:
         checked = [c for c in spec.columns if c.required]
         for c in checked:
@@ -372,6 +394,8 @@ def export_file(session: Session, meta: Metadata, user: CurrentUser, spec: Templ
         raise ValueError("A channel template is exported by its channel: build the package or run the export from the work list")
     if spec.file_format == "csv":
         return build_csv(session, meta, user, spec, ents, title)
+    if spec.kind == "master_file":
+        return build_master_workbook(session, meta, user, ents, title=title, columns=spec.columns)
     if spec.kind == "setup_file":
         return build_setup_workbook(session, meta, user, ents, title=title)
     return build_setup_workbook(session, meta, user, ents, title=title, columns=spec.columns, sheet_title=spec.name)

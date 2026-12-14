@@ -25,6 +25,52 @@ attributes:
   - {code: erp_standard_cost, label: Standard Cost, data_type: number, level: sku, group_code: cost, source_of_truth: erp, status: confirmed, erp_column: standard_cost, unit: USD, cost_restricted: true}
   - {code: erp_retail_msrp, label: Retail MSRP, data_type: number, level: sku, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: msrp, unit: USD, cost_restricted: false, help_text: "Retail price. Pricing is visible to everyone; only cost is restricted (D-05)."}
 
+  # ---- ERP: Full Style Master fields for the Product Information Master File (2026-12-14, D-21) ----------
+  # erp_column is the Master File header in lower_snake; bluecherry_source.STYLE_MASTER_ALIASES also accepts the
+  # _cd/_code spellings. Confirm the names against the Style Master view on the first ingest.
+  - {code: erp_division_code, label: Division Cd, data_type: text, level: style, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: division_code}
+  - {code: erp_sub_division_code, label: Sub Division Cd, data_type: text, level: style, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: sub_division_code}
+  - {code: erp_style_ref_desc, label: Style Ref Desc, data_type: text, level: style, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: style_ref_desc}
+  - {code: erp_color_nrf, label: Color NRF, data_type: text, level: style_color, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: color_nrf}
+  - {code: erp_size_class, label: Size Class, data_type: text, level: style, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: size_class}
+  - {code: erp_size_range_code, label: Size Range Cd, data_type: text, level: style, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: size_range_code}
+  - {code: erp_brand_code, label: Brand Code, data_type: text, level: style, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: brand_code}
+  - {code: erp_product_category_code, label: Product Category Code, data_type: text, level: style, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: product_category_code}
+  - {code: erp_product_category, label: Product Category, data_type: text, level: style, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: product_category}
+  - {code: erp_body_type_code, label: Body Type Code, data_type: text, level: style, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: body_type_code}
+  - {code: erp_body_type, label: Body Type, data_type: text, level: style, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: body_type}
+  - {code: erp_construction_code, label: Construction Code, data_type: text, level: style, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: construction_code}
+  - {code: erp_construction, label: Construction, data_type: text, level: style, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: construction}
+  - {code: erp_silhouette_code, label: Silhouette Cd, data_type: text, level: style, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: silhouette_code}
+  - {code: erp_fabric_type_code, label: Fabric Type Cd, data_type: text, level: style, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: fabric_type_code}
+  - {code: erp_fabric_type, label: Fabric Type, data_type: text, level: style, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: fabric_type}
+  - {code: erp_group_name_code, label: Group Name Cd, data_type: text, level: style, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: group_name_code}
+  - {code: erp_prod_type_code, label: Prod Type Cd, data_type: text, level: style, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: prod_type_code}
+  - {code: erp_sub_silhouette_code, label: Sub Silhouette Cd, data_type: text, level: style, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: sub_silhouette_code}
+  - {code: erp_sub_silhouette, label: Sub Silhouette, data_type: text, level: style, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: sub_silhouette}
+  - {code: erp_frame_code, label: Frame Cd, data_type: text, level: style, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: frame_code}
+  - {code: erp_frame, label: Frame, data_type: text, level: style, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: frame}
+  - {code: erp_strap_construction, label: Strap Construction, data_type: text, level: style, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: strap_construction}
+  - {code: erp_bra_construction, label: Bra Construction, data_type: text, level: style, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: bra_construction}
+  - {code: erp_body_construction, label: Body Construction, data_type: text, level: style, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: body_construction}
+  - {code: erp_sleeve_length, label: Sleeve Length, data_type: text, level: style, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: sleeve_length}
+  - {code: erp_garment_back_type, label: Garment Back Type, data_type: text, level: style, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: garment_back_type}
+  - {code: erp_hardware, label: Hardware, data_type: text, level: style, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: hardware}
+  - {code: erp_sheerness_level, label: Sheerness Level, data_type: text, level: style, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: sheerness_level}
+  - {code: erp_upf_rating, label: UPF Rating, data_type: text, level: style, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: upf_rating}
+  - {code: erp_liability_code, label: Liability Cd, data_type: text, level: style, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: liability_code}
+  - {code: erp_sub_brand, label: Sub Brand, data_type: text, level: style, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: sub_brand}
+  - {code: erp_sub_brand_sum, label: Sub Brand Sum, data_type: text, level: style, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: sub_brand_sum}
+  - {code: erp_foil_category, label: Foil Category, data_type: text, level: style_color, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: foil_category}
+  - {code: erp_origin_season, label: Origin Season, data_type: text, level: style, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: origin_season}
+  - {code: erp_print_placement, label: Print Placement, data_type: text, level: style_color, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: print_placement}
+  - {code: erp_segment_code, label: Segment Cd, data_type: text, level: style, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: segment_code}
+  - {code: erp_style_content_code, label: Style Content Code, data_type: text, level: style_color, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: style_content_code}
+  - {code: erp_yplm_content_1, label: YPLM Content 1, data_type: text, level: style_color, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: yplm_content_1, help_text: "Exported only. ERP Style Content Desc still wins for fiber content (D-08, D-21)."}
+  - {code: erp_yplm_content_2, label: YPLM Content 2, data_type: text, level: style_color, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: yplm_content_2, help_text: "Exported only. ERP Style Content Desc still wins for fiber content (D-08, D-21)."}
+  - {code: erp_yplm_content_3, label: YPLM Content 3, data_type: text, level: style_color, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: yplm_content_3, help_text: "Exported only. ERP Style Content Desc still wins for fiber content (D-08, D-21)."}
+  - {code: erp_yplm_content_4, label: YPLM Content 4, data_type: text, level: style_color, group_code: erp, source_of_truth: erp, status: confirmed, erp_column: yplm_content_4, help_text: "Exported only. ERP Style Content Desc still wins for fiber content (D-08, D-21)."}
+
   # ---- Style Details (PIM-owned) -----------------------------------------------------------------
   - {code: product_name, label: Product name, data_type: text, level: style, group_code: style_details, source_of_truth: pim, status: confirmed, owner_role: product_merch, validation: {max_length: 120}, example_value: Skylar Top}
   - {code: silhouette, label: Silhouette, data_type: single_select, level: style, group_code: style_details, source_of_truth: pim, status: proposed, option_list_code: silhouette, owner_role: product_merch}
@@ -56,6 +102,7 @@ attributes:
 
   # ---- Merch -----------------------------------------------------------------------------------
   - {code: ecomm_launch_date, label: Ecomm launch date, data_type: date, level: style_color, group_code: merch, source_of_truth: pim, status: confirmed, owner_role: product_merch, help_text: "Drives the New style-color launch workflow (DM-07, DM-10)."}
+  - {code: is_new, label: "New?", data_type: boolean, level: style_color, group_code: merch, source_of_truth: pim, status: confirmed, owner_role: product_merch, help_text: "YES for a style-color that is new this season. The NEW? column of the Product Information Master File."}
   - {code: merch_segment, label: Merchandising segment, data_type: single_select, level: style, group_code: merch, source_of_truth: pim, status: proposed, option_list_code: merch_segment, help_text: "Segments that live in Brand Name today (RBAC-04)."}
   - {code: merch_notes, label: Merch notes, data_type: rich_text, level: style_color, group_code: merch, source_of_truth: pim, status: proposed}
   - {code: collection, label: Collection, data_type: text, level: style, group_code: merch, source_of_truth: pim, status: proposed, validation: {max_length: 80}}

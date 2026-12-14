@@ -96,3 +96,13 @@ Decided by the owner on 2026-12-10, after the VA Resort 2027 setup file showed g
 | 1 | A Blue Cherry field that is blank | A blank in Blue Cherry is a problem, not the answer. A confirmed upload fills a Blue Cherry field where Blue Cherry has no value; where Blue Cherry has one, the PIM keeps it. A value added in Blue Cherry later replaces the upload's, and a Blue Cherry load with the field still blank never wipes it. Cost stays restricted; the uploader needs the `import` permission. Grid edits to Blue Cherry fields stay read-only | `services/values.erp_fillable` and `set_value(fill_erp_blank=True)`, `services/ingest._filled_in_pim`, the mapping step on `/work` |
 | 2 | Care instructions | Free text, because care differs by brand and style. Stored option codes became their wording (migration `b3d8f1a2c6e4`). The Fabric record's care instructions stay a pick list | `seeds/attributes.yml` |
 | 3 | Mapping a file's columns | The upload shows every column with its matched PIM field and a value-by-value check before anything loads; the person confirms or picks another field, and their picks are remembered per header | `services/worklists.plan_columns`, `preview_upload`, `components/ColumnMapping.tsx` |
+
+## D-21 Full Style Master fields for the Product Information Master File (2026-12-14)
+
+The owner asked for the 42 Full Style Master fields the Master File needs to be added to the PIM. They are ERP
+attributes (read-only, text, group ERP) in `seeds/attributes.yml`, loaded by the Style Master ingest through
+`erp_column`, with the Master File header and `_code` spellings accepted (`bluecherry_source.STYLE_MASTER_ALIASES`).
+YPLMContent1 to 4 are an exception to D-08: kept as export-only fields; every other PLM column is still dropped and ERP
+Style Content Desc still wins. The column names come from the Master File and are not yet confirmed against the Style
+Master view; a field still blank for every product after the first ingest means the view lacks that column.
+Status: resolved, column names to confirm.

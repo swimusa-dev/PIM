@@ -1954,7 +1954,7 @@ export interface UploadPreview {
   needs_confirmation: boolean;
 }
 
-export type ExportTemplateKind = "setup_file" | "channel" | "saved";
+export type ExportTemplateKind = "setup_file" | "master_file" | "channel" | "saved";
 
 export interface ExportTemplateColumn {
   header: string;
